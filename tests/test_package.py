@@ -6,6 +6,7 @@ Run: python3 -m unittest tests.test_package  (package installed or src on path)
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from unittest.mock import patch
 from pathlib import Path
 
@@ -182,6 +184,188 @@ class InstallerTest(unittest.TestCase):
                     self.assertIn(".agents/scripts/bridge", entry["args"][-1])
                 else:
                     self.assertEqual(entry["args"], ["mcp"])
+
+    def test_opencode_package_mode_pins_local_resolution(self):
+        result = installer.init_project(self.root, agents=["opencode"], kit=False)
+        self.assertTrue(result["ok"], result)
+        shared = json.loads((self.root / "opencode.json").read_text())["mcp"]["servers"]["project-bridge"]
+        # The versioned entry stays PATH-based and shareable between machines.
+        self.assertEqual(shared["command"], ["bridge", "mcp"])
+        self.assertNotIn(sys.executable, (self.root / "opencode.json").read_text())
+        # The gitignored local override pins the interpreter chosen by this init.
+        local_entry = json.loads(
+            (self.root / ".opencode/opencode.json").read_text())["mcp"]["servers"]["project-bridge"]
+        self.assertEqual(local_entry["command"], [sys.executable, "-m", "project_bridge.cli", "mcp"])
+        local_cfg = json.loads((self.root / ".agents/config/local.json").read_text())
+        self.assertEqual(local_cfg["python_executable"], sys.executable)
+        self.assertTrue((Path(local_cfg["pythonpath"]) / "project_bridge" / "installer.py").is_file())
+        self.assertEqual(local_entry["environment"]["PYTHONPATH"], local_cfg["pythonpath"])
+        for rel in (".opencode/opencode.json", ".agents/config/local.json"):
+            subprocess.check_call(["git", "check-ignore", "-q", rel], cwd=self.root)
+        # Re-init is idempotent, and uninstall removes the local resolution.
+        second = installer.init_project(self.root, agents=["opencode"], kit=False)
+        actions = {f["path"]: f["action"] for f in second["files"]}
+        self.assertEqual(actions[".opencode/opencode.json"], "already-installed")
+        self.assertEqual(actions[".agents/config/local.json"], "already-installed")
+        removed = installer.uninstall_project(self.root, agent="opencode")
+        self.assertTrue(removed["ok"], removed)
+        # local.json is shared with the Codex hooks launcher: a single-agent
+        # uninstall must not strand the other integration.
+        self.assertTrue((self.root / ".agents/config/local.json").exists())
+        local_servers = json.loads((self.root / ".opencode/opencode.json").read_text())["mcp"]["servers"]
+        self.assertNotIn("project-bridge", local_servers)
+        removed = installer.uninstall_project(self.root)
+        self.assertTrue(removed["ok"], removed)
+        self.assertFalse((self.root / ".agents/config/local.json").exists())
+
+    def test_opencode_kit_mode_writes_no_local_resolution(self):
+        fresh = _git_repo()
+        self.addCleanup(shutil.rmtree, fresh, True)
+        result = installer.init_project(fresh, agents=["opencode"], kit=True)
+        self.assertTrue(result["ok"], result)
+        self.assertFalse((fresh / ".opencode/opencode.json").exists())
+        self.assertFalse((fresh / ".agents/config/local.json").exists())
+        # Switching package -> kit drops the stale local MCP override.
+        installer.init_project(self.root, agents=["opencode"], kit=False)
+        self.assertTrue((self.root / ".opencode/opencode.json").is_file())
+        installer.init_project(self.root, agents=["opencode"], kit=True)
+        local_servers = json.loads((self.root / ".opencode/opencode.json").read_text())["mcp"]["servers"]
+        self.assertNotIn("project-bridge", local_servers)
+
+    def test_opencode_plugin_pristine_previous_template_updates(self):
+        # The shipped 0.1.0a5 template must auto-update on re-init.
+        self.assertIn("a8abfcbcd25c1ee52781ee61b3533eab63c3e04fde9443675bfc3fa2fa5a44a8",
+                      installer._OPENCODE_PLUGIN_PREVIOUS_HASHES)
+        installer.init_project(self.root, agents=["opencode"], kit=False)
+        plugin = self.root / ".opencode/plugins/project-bridge.ts"
+        previous = "// previously shipped pristine plugin\n"
+        plugin.write_text(previous)
+        known = frozenset({hashlib.sha256(previous.encode("utf-8")).hexdigest()})
+        with patch.object(installer, "_OPENCODE_PLUGIN_PREVIOUS_HASHES", known):
+            result = installer.init_project(self.root, agents=["opencode"], kit=False)
+        actions = {f["path"]: f["action"] for f in result["files"]}
+        self.assertEqual(actions[".opencode/plugins/project-bridge.ts"], "updated")
+        template = (installer._templates() / "opencode_plugin.ts").read_text(encoding="utf-8")
+        self.assertEqual(plugin.read_text(encoding="utf-8"), template)
+        # A locally edited plugin is preserved as a conflict, not overwritten.
+        plugin.write_text("// local edits\n")
+        result = installer.init_project(self.root, agents=["opencode"], kit=False)
+        actions = {f["path"]: f["action"] for f in result["files"]}
+        self.assertEqual(actions[".opencode/plugins/project-bridge.ts"], "conflict")
+        self.assertEqual(plugin.read_text(), "// local edits\n")
+
+    def test_opencode_local_override_preserves_foreign_config(self):
+        local = self.root / ".opencode/opencode.json"
+        local.parent.mkdir(parents=True)
+        local.write_text(json.dumps({
+            "model": "provider/model",
+            "mcp": {"servers": {"other": {"type": "local", "command": ["other-mcp"]}}},
+            "custom": {"keep": True},
+        }))
+        result = installer.init_project(self.root, agents=["opencode"], kit=False)
+        self.assertTrue(result["ok"], result)
+        data = json.loads(local.read_text())
+        self.assertEqual(data["model"], "provider/model")
+        self.assertEqual(data["custom"], {"keep": True})
+        self.assertEqual(data["mcp"]["servers"]["other"]["command"], ["other-mcp"])
+        self.assertIn("project-bridge", data["mcp"]["servers"])
+        installer.uninstall_project(self.root, agent="opencode")
+        data = json.loads(local.read_text())
+        self.assertEqual(data["model"], "provider/model")
+        self.assertIn("other", data["mcp"]["servers"])
+        self.assertNotIn("project-bridge", data["mcp"]["servers"])
+
+    def test_stale_local_resolution_refreshes_and_hand_edit_is_kept(self):
+        installer.init_project(self.root, agents=["opencode"], kit=False)
+        cfg_path = self.root / ".agents/config/local.json"
+        cfg_path.write_text(json.dumps(
+            {"python_executable": "/moved/away/python", "pythonpath": "/moved/away/site-packages"}) + "\n")
+        result = installer.init_project(self.root, agents=["opencode"], kit=False)
+        actions = {f["path"]: f["action"] for f in result["files"]}
+        self.assertEqual(actions[".agents/config/local.json"], "updated")
+        entry = json.loads((self.root / ".opencode/opencode.json").read_text())["mcp"]["servers"]["project-bridge"]
+        self.assertEqual(entry["command"][0], sys.executable)
+        # Hand-edited (shape changed) local config is neither overwritten nor deleted.
+        edited = json.dumps({"python_executable": sys.executable, "pythonpath": "/x", "custom": 1}) + "\n"
+        cfg_path.write_text(edited)
+        result = installer.init_project(self.root, agents=["opencode"], kit=False)
+        actions = {f["path"]: f["action"] for f in result["files"]}
+        self.assertEqual(actions[".agents/config/local.json"], "conflict")
+        self.assertEqual(cfg_path.read_text(), edited)
+        installer.uninstall_project(self.root)
+        self.assertEqual(cfg_path.read_text(), edited)
+
+    def test_codex_package_hooks_route_through_adapter_launcher(self):
+        result = installer.init_project(self.root, agents=["codex"], kit=False)
+        self.assertTrue(result["ok"], result)
+        hooks = json.loads((self.root / ".codex/hooks.json").read_text())["hooks"]
+        self.assertIn("compact", hooks["SessionStart"][0]["matcher"])
+        for event in ("SessionStart", "Stop", "SessionEnd"):
+            command = hooks[event][0]["hooks"][0]["command"]
+            self.assertIn(".agents/scripts/bridge-launch.py", command)
+            self.assertIn("adapter codex", command)
+        self.assertTrue((self.root / ".agents/config/local.json").is_file())
+        bootstrap = self.root / ".agents/scripts/bridge-launch.py"
+        self.assertEqual(bootstrap.read_text(encoding="utf-8"),
+                         (installer._templates() / "bridge_launch.py").read_text(encoding="utf-8"))
+        # The versioned MCP entry stays the bare, native command.
+        config = (self.root / ".codex/config.toml").read_text()
+        self.assertIn('command = "bridge"', config)
+        # Kit mode routes through the copied adapter and writes no local pin.
+        fresh = _git_repo()
+        self.addCleanup(shutil.rmtree, fresh, True)
+        installer.init_project(fresh, agents=["codex"], kit=True)
+        kit_hooks = json.loads((fresh / ".codex/hooks.json").read_text())["hooks"]
+        self.assertIn(".agents/project-bridge/adapter.py",
+                      kit_hooks["Stop"][0]["hooks"][0]["command"])
+        self.assertFalse((fresh / ".agents/scripts/bridge-launch.py").exists())
+        self.assertFalse((fresh / ".agents/config/local.json").exists())
+
+    def test_codex_hooks_pristine_previous_template_updates(self):
+        self.assertIn("c6dfcb5409dcf3e7c9b01c445f41024335f3a86aa5006d257384e31a04d9dbf2",
+                      installer._CODEX_HOOKS_PREVIOUS_HASHES)
+        installer.init_project(self.root, agents=["codex"], kit=False)
+        hooks_path = self.root / ".codex/hooks.json"
+        previous = "// previously shipped pristine hooks\n"
+        hooks_path.write_text(previous)
+        known = frozenset({hashlib.sha256(previous.encode("utf-8")).hexdigest()})
+        with patch.object(installer, "_CODEX_HOOKS_PREVIOUS_HASHES", known):
+            result = installer.init_project(self.root, agents=["codex"], kit=False)
+        actions = {f["path"]: f["action"] for f in result["files"]}
+        self.assertEqual(actions[".codex/hooks.json"], "updated")
+        self.assertIn("bridge-launch.py", hooks_path.read_text())
+
+    @unittest.skipIf(sys.platform == 'win32', 'launcher PATH scrubbing assumes a POSIX layout')
+    def test_codex_launcher_and_cli_adapter_mint_hook_receipts(self):
+        installer.init_project(self.root, agents=["codex"], kit=False)
+        subprocess.run(['git', '-C', str(self.root), 'add', '.'], check=True)
+        subprocess.run(['git', '-C', str(self.root), '-c', 'user.name=T', '-c', 'user.email=t@example.invalid',
+                        'commit', '-qm', 'fixture'], check=True)
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("PYTHONPATH", "PROJECT_BRIDGE_PYTHON", "PROJECT_BRIDGE_ADAPTER", "PROJECT_BRIDGE_ROOT")}
+        env["PATH"] = os.defpath  # no `bridge` executable reachable
+        bootstrap = str(self.root / ".agents/scripts/bridge-launch.py")
+        start = subprocess.run([sys.executable, bootstrap, "adapter", "codex", "start"],
+                               cwd=self.root, env=env, input='{"session_id":"hook-session"}',
+                               text=True, capture_output=True, timeout=30)
+        self.assertEqual(start.returncode, 0, start.stderr)
+        self.assertIn(self.root.name, start.stdout)  # compact status as developer context
+        stop = subprocess.run([sys.executable, bootstrap, "adapter", "codex", "stop"],
+                              cwd=self.root, env=env, input='{"session_id":"hook-session"}',
+                              text=True, capture_output=True, timeout=30)
+        self.assertEqual(stop.returncode, 0, stop.stderr)
+        self.assertEqual(json.loads(stop.stdout), {})  # Codex Stop JSON contract
+        # The PATH-bridge fallback dispatch mints the same receipt shape.
+        cli_stop = subprocess.run(
+            [sys.executable, "-m", "project_bridge.cli", "adapter", "codex", "stop"],
+            cwd=self.root, env=dict(env, PYTHONPATH=str(Path(__file__).resolve().parent.parent / "src")),
+            input='{"session_id":"hook-session"}', text=True, capture_output=True, timeout=30)
+        self.assertEqual(cli_stop.returncode, 0, cli_stop.stderr)
+        self.assertEqual(json.loads(cli_stop.stdout), {})
+        with closing(sqlite3.connect(self.root / '.agents/state/project-bridge.sqlite')) as conn, conn:
+            rows = conn.execute('SELECT component, bridge_version FROM adapter_observations').fetchall()
+        self.assertEqual({r[0] for r in rows}, {'start', 'stop'})
+        self.assertEqual({r[1] for r in rows}, {bridge.bridge_version()})
 
     def test_managed_paths_reject_symlinked_parents_and_files(self):
         with tempfile.TemporaryDirectory() as external:
