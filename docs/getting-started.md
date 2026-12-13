@@ -10,9 +10,9 @@
 ## Install
 
 ```bash
-# From PyPI (prerelease channel):
+# From PyPI (0.1.x are prereleases — --pre required until stable):
 uv tool install --pre project-bridge-oss
-# or: pipx install --pre project-bridge-oss
+# or: pipx install project-bridge-oss --pip-args="--pre"   # pipx has no --pre flag
 # or: pip install --pre project-bridge-oss
 
 # From this source tree (today):

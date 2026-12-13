@@ -49,3 +49,7 @@ projectbridge.online (research community BRIDGE).
 Keep product name **Project Bridge**, distribution `project-bridge` (PyPI),
 repo `iaduartec/project-bridge-oss`. Re-check PyPI immediately before
 publishing; if taken by then, fall back to `project-bridge-oss` on PyPI.
+
+## Resolution (2026-12-13)
+
+PyPI rejected `project-bridge` uploads (400, pending-publisher name mismatch) even though the name returns 404. Distribution renamed to `project-bridge-oss` (this fallback, anticipated above); 0.1.0a3 published successfully via trusted publishing. Brand/module/CLI unchanged.

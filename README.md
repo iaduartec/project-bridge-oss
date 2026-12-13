@@ -54,9 +54,11 @@ gap with a vendor-neutral, deterministic layer (no LLM calls of its own):
 From source (pre-release):
 
 ```bash
-uv tool install .        # or: pipx install .
-# once published to PyPI (prerelease):  uv tool install --pre project-bridge-oss
+uv tool install --pre project-bridge-oss
+# or: pipx install project-bridge-oss --pip-args="--pre"
+# or from source: uv tool install .
 ```
+(0.1.x are prereleases — `--pre` matters until 0.1.0 stable.)
 
 In your project:
 

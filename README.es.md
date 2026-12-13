@@ -59,9 +59,11 @@ determinista (sin llamadas a modelos):
 Desde el código fuente (pre-release):
 
 ```bash
-uv tool install .        # o: pipx install .
-# cuando se publique en PyPI (prerelease):  uv tool install --pre project-bridge-oss
+uv tool install --pre project-bridge-oss
+# o: pipx install project-bridge-oss --pip-args="--pre"
+# o desde el código: uv tool install .
 ```
+(Las 0.1.x son prereleases: `--pre` es necesario hasta la estable 0.1.0.)
 
 En tu proyecto:
 
