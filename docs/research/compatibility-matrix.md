@@ -13,7 +13,8 @@ partial/backend verification; **PLANNED** = config documented, not verified;
 | Gemini CLI `0.64.0` | MCP `.gemini/settings.json` | EXPERIMENTAL; live run BLOCKED (no auth) | `gemini mcp list` shows `project-bridge` but "disabled because this folder is untrusted" (official `--skip-trust` exists for sessions). 2026-12-13: `gemini -p` refuses: no auth method configured in this environment. Doctor backend probe PASS. Note transition: Gemini CLI replaced by Antigravity CLI for unpaid/Google One users (2026-06-18 banner). |
 | Antigravity CLI `agy 1.5.30` | Workspace MCP + hooks + plugin | EXPERIMENTAL; binding VERIFIED, live run BLOCKED (quota) | `bridge agy-ensure-binding` created the workspace binding for a scratch repo (2026-12-13, mechanism verified, cleaned up after). `agy --print` then hit account quota (429 RESOURCE_EXHAUSTED, resets ~166h) before any tool call. Kit-mode fixtures verified by `tests/test_agy.py` + e2e hook tests. |
 | Python MCP SDK 2.3.0 | stdio | Live SDK call, no model | Local a5 wheel on WSL2 negotiated 2026-07-28, listed 16 tools and returned the expected project ID from `project_status`. |
-| Generic MCP clients | `bridge mcp` stdio | Protocol tests only | Protocol tests (`tests/test_protocol.py`) + e2e over real JSON-RPC (`tests/test_coordination_e2e.py`, 20 checks). Legacy negotiation 2024-11-05→2025-11-25; modern `server/discover` (2026-07-28) implemented. |
+| Generic MCP clients | `bridge mcp` stdio | Tier 3: protocol tests + real-client generic connections | Protocol tests (`tests/test_protocol.py`) + e2e over real JSON-RPC (`tests/test_coordination_e2e.py`, 20 checks). Legacy negotiation 2024-11-05→2025-11-25; modern `server/discover` (2026-07-28) implemented. OpenClaw 2026.12.4 (isolated profile): `mcp add` live-check saved, `mcp probe` listed all 16 tools, `mcp doctor` ok — with a real `bridge` executable (OpenClaw blocks `PYTHONPATH` injection for stdio safety). No Bridge-specific OpenClaw adapter exists or is needed. |
+| Tier policy | — | Tier 1: Codex, OpenCode (verified). Tier 2: Claude Code, Gemini CLI, AGY (experimental; auth/quota-blocked live verification, issues #5/#7). Tier 3: generic MCP above. | See [tiers](../integrations.md#compatibility-tiers). Tier 2 blockers do not block releases. |
 | Custom agents (any slug) | CLI/MCP handoffs + claims | VERIFIED (engine-level) | `tests/test_package.py`: custom slug handoff lifecycle without code changes. |
 
 ## Platforms
@@ -29,4 +30,5 @@ partial/backend verification; **PLANNED** = config documented, not verified;
 ## Python versions
 
 ≥ 3.11 required (`tomllib`, `X | Y` annotations, `importlib.resources`).
-Verified locally on 3.12 (uv venv) and 3.14 (system); CI covers 3.11–3.13.
+Verified locally on 3.12 (uv venv) and 3.14 (system + Oracle ARM64);
+CI covers 3.11–3.14 on Linux and 3.12/3.14 on Windows.

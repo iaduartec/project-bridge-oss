@@ -415,6 +415,23 @@ def call_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
         return _err_result(f"project-bridge error: {type(exc).__name__}: {exc}")
 
 
+# Read-only tools carry MCP annotations so clients can apply least-
+# privilege approval policies (e.g. auto-approve reads, prompt on writes).
+READ_ONLY_TOOLS = frozenset({
+    "project_status", "recent_changes", "active_tasks", "get_tasks",
+    "get_decisions", "get_handoffs", "agent_registry",
+})
+
+
+def _tool_listing(tool: dict[str, Any]) -> dict[str, Any]:
+    listed = dict(tool)
+    if tool["name"] in READ_ONLY_TOOLS:
+        listed["annotations"] = {"readOnlyHint": True, "destructiveHint": False}
+    else:
+        listed["annotations"] = {"readOnlyHint": False}
+    return listed
+
+
 def handle(req: dict[str, Any]) -> dict[str, Any] | None:
     """Return a JSON-RPC response dict, or None for notifications."""
     rid = req.get("id")
@@ -479,7 +496,7 @@ def handle(req: dict[str, Any]) -> dict[str, Any] | None:
         return {"jsonrpc": "2.0", "id": rid, "result": complete}
 
     if method == "tools/list":
-        listing = {"tools": TOOLS}
+        listing = {"tools": [_tool_listing(tool) for tool in TOOLS]}
         if version:
             listing.update(complete, ttlMs=0, cacheScope="private")
         return {"jsonrpc": "2.0", "id": rid, "result": listing}

@@ -31,6 +31,22 @@ def _root_for(target: str | None) -> Path:
     return bridge.repo_root(Path(target) if target else None)
 
 
+def _write_private(path: Path, text: str) -> None:
+    """Write a text file owner-only on POSIX from creation (exports and
+    backups can contain coordination summaries)."""
+    import os
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, text.encode("utf-8"))
+    finally:
+        os.close(fd)
+    if os.name == "posix":
+        try:
+            path.chmod(0o600)
+        except OSError:
+            pass
+
+
 def _emit(payload, as_json: bool, text: str | None = None) -> int:
     if as_json:
         print(json.dumps(payload, indent=2, ensure_ascii=False))
@@ -123,6 +139,15 @@ def _build_parser() -> argparse.ArgumentParser:
 
     sp = add("export", help="Export a recent JSON snapshot (up to 50 per category, not a backup)")
     sp.add_argument("--out", default=None, help="Write to file instead of stdout")
+
+    sp = add("backup", help="Create a restorable snapshot of this project's coordination state")
+    sp.add_argument("--out", default=None, help="Backup file path (default: <repo>-backup-<timestamp>.zip)")
+    sp.add_argument("--json", action="store_true")
+
+    sp = add("restore", help="Restore a backup created by `bridge backup` (stop Bridge clients first)")
+    sp.add_argument("path", help="Backup .zip created by `bridge backup`")
+    sp.add_argument("--force", action="store_true", help="Overwrite a non-empty state directory")
+    sp.add_argument("--json", action="store_true")
 
     add("mcp", help="Run the MCP stdio server (used by agent MCP configs)")
 
@@ -299,11 +324,33 @@ def main(argv: list[str] | None = None) -> int:
         result = bridge.get_handoffs(root, handoff_id=args.handoff_id, agent=args.agent)
         print(json.dumps(result, indent=2))
         return 0 if result.get("ok") else 1
+    if cmd == "backup":
+        import time
+        root = _root_for(None)
+        out = Path(args.out) if args.out else Path.cwd() / f"{root.name}-backup-{time.strftime('%Y%m%d-%H%M%S')}.zip"
+        try:
+            result = bridge.create_backup(root, out)
+        except (ValueError, OSError) as exc:
+            return _emit({"ok": False, "error": str(exc)}, True)
+        if args.json:
+            return _emit(result, True)
+        print(f"backup: {result['backup']} ({result['bytes']} bytes, project {result['project_id']})")
+        return 0
+    if cmd == "restore":
+        root = _root_for(None)
+        try:
+            result = bridge.restore_backup(root, Path(args.path), force=args.force)
+        except (ValueError, OSError) as exc:
+            return _emit({"ok": False, "error": str(exc)}, True)
+        if args.json:
+            return _emit(result, True)
+        print(f"restored state from {result['restored_from']} (project {result['project_id']})")
+        return 0
     if cmd == "export":
         data = bridge.export_project(_root_for(None))
         text = json.dumps(data, indent=2, ensure_ascii=False)
         if args.out:
-            Path(args.out).write_text(text + "\n", encoding="utf-8")
+            _write_private(Path(args.out), text + "\n")
             print(f"exported to {args.out}")
         else:
             print(text)

@@ -24,12 +24,14 @@ import re
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
+import zipfile
 from pathlib import Path
 from typing import Any
 
-PROJECT_BRIDGE_VERSION = "0.1.0a6"
+PROJECT_BRIDGE_VERSION = "0.1.0a7"
 SCHEMA_VERSION = 4
 
 # Agent identities are slugs. The known set below ships with first-class
@@ -292,11 +294,31 @@ def _db_path(root: Path) -> Path:
         if path.with_name(path.name + suffix).is_symlink():
             raise ValueError("Bridge database and sidecars must not be symbolic links")
     d.mkdir(parents=True, exist_ok=True)
+    if os.name == "posix":
+        # State holds coordination summaries; keep its directory owner-only.
+        # (The .agents parent is shared with other tools and left alone.)
+        try:
+            d.chmod(0o700)
+        except OSError:
+            pass
     return path
+
+
+def _chmod_private(path: Path) -> None:
+    if os.name == "posix":
+        try:
+            path.chmod(0o600)
+        except OSError:
+            pass
 
 
 def connect(root: Path) -> sqlite3.Connection:
     path = _db_path(root)
+    if os.name == "posix" and not path.exists():
+        # Create the ledger with owner-only permissions from the first byte,
+        # before SQLite opens it (no world-readable window on new databases).
+        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+        os.close(fd)
     for attempt in range(3):
         conn = sqlite3.connect(str(path), timeout=5.0)
         try:
@@ -311,16 +333,21 @@ def connect(root: Path) -> sqlite3.Connection:
                 if version_row and int(version_row[0]) < SCHEMA_VERSION:
                     backup_path = path.with_name(path.name + f".pre-v{SCHEMA_VERSION}.bak")
                     if not backup_path.exists():
-                        with sqlite3.connect(str(backup_path)) as backup:
-                            conn.backup(backup)
+                        backup_conn = sqlite3.connect(str(backup_path))
+                        try:
+                            conn.backup(backup_conn)
+                        finally:
+                            backup_conn.close()
+                    _chmod_private(backup_path)
             _migrate(conn)
-            if os.name == "posix":
-                # The ledger can contain coordination summaries; keep it
-                # owner-only on POSIX systems (single-user local tool).
-                try:
-                    path.chmod(0o600)
-                except OSError:
-                    pass
+            # Tighten permissions on the ledger and its WAL/SHM sidecars,
+            # including databases created by older versions (which may
+            # have been created world-readable), on every open.
+            _chmod_private(path)
+            for suffix in ("-wal", "-shm", "-journal"):
+                sidecar = path.with_name(path.name + suffix)
+                if sidecar.exists():
+                    _chmod_private(sidecar)
             return conn
         except sqlite3.OperationalError as exc:
             conn.close()
@@ -1860,6 +1887,159 @@ def export_project(root: Path) -> dict[str, Any]:
         "handoffs": handoffs,
         "registry": agent_registry(root),
     }
+
+
+BACKUP_FORMAT = "project-bridge-backup/1"
+_BACKUP_DB_NAME = "project-bridge.sqlite"
+_BACKUP_MANIFEST = "manifest.json"
+
+
+def _snapshot_db(root: Path, dest: Path) -> None:
+    """Consistent copy of the ledger via SQLite's backup API (includes WAL)."""
+    src = connect(root)
+    dst = sqlite3.connect(str(dest))
+    try:
+        src.backup(dst)
+    finally:
+        # Explicit close: sqlite3's context manager does not close, and an
+        # open destination blocks unlinking the snapshot on Windows.
+        dst.close()
+        src.close()
+    _chmod_private(dest)
+
+
+def create_backup(root: Path, out: Path) -> dict[str, Any]:
+    """Restorable, transferable snapshot: SQLite ledger + manifest.
+
+    Distinct from `bridge export` (informational, bounded, not restorable):
+    a backup restores the full ledger on another clone of the same project
+    (matched by project.id, independent of absolute paths). No sync daemon,
+    no central database; transfer the file however you already move files.
+    Stop Bridge clients before restoring; the backup file itself is
+    owner-only on POSIX and may contain coordination summaries.
+    """
+    root = Path(root).resolve()
+    project_id = load_config(root).get("project_id")
+    if not project_id:
+        raise ValueError("project identity missing; run bridge init first")
+    out = Path(out)
+    if out.exists():
+        raise ValueError(f"backup already exists: {out}")
+    state_dir = root / ".agents" / "state"
+    _db_path(root)  # creates/validates the state directory
+    fd, tmp_name = tempfile.mkstemp(prefix=".backup-snapshot-", suffix=".sqlite", dir=state_dir)
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        _snapshot_db(root, tmp)
+        manifest = {
+            "format": BACKUP_FORMAT,
+            "project_id": project_id,
+            "bridge_version": bridge_version(),
+            "schema_version": db_schema_version(root),
+            "created_at": _iso(),
+            "files": {_BACKUP_DB_NAME: hashlib.sha256(tmp.read_bytes()).hexdigest()},
+        }
+        fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as fh, zipfile.ZipFile(fh, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(_BACKUP_MANIFEST, json.dumps(manifest, indent=2) + "\n")
+            zf.write(tmp, _BACKUP_DB_NAME)
+        _chmod_private(out)
+        return {"ok": True, "backup": str(out), "project_id": project_id,
+                "schema_version": manifest["schema_version"], "bytes": out.stat().st_size}
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+def restore_backup(root: Path, backup_path: Path, force: bool = False) -> dict[str, Any]:
+    """Restore a `create_backup` snapshot into this project's state directory.
+
+    Validates manifest, project identity and checksum, integrity-checks the
+    staged database, and refuses to overwrite a non-empty ledger unless
+    `force` is set. Stop Bridge clients first. Restoring the same backup
+    twice (with --force) yields the same state: the operation is idempotent.
+    Older schemas migrate through the normal connect() path afterwards.
+    """
+    root = Path(root).resolve()
+    project_id = load_config(root).get("project_id")
+    if not project_id:
+        raise ValueError("project identity missing; run bridge init first")
+    try:
+        with zipfile.ZipFile(backup_path) as zf:
+            if sorted(zf.namelist()) != sorted([_BACKUP_MANIFEST, _BACKUP_DB_NAME]):
+                raise ValueError("backup contents do not match the expected format")
+            manifest = json.loads(zf.read(_BACKUP_MANIFEST))
+            data = zf.read(_BACKUP_DB_NAME)
+    except (OSError, zipfile.BadZipFile, ValueError, KeyError) as exc:
+        raise ValueError(f"not a readable {BACKUP_FORMAT} backup: {exc}") from exc
+    if not isinstance(manifest, dict) or manifest.get("format") != BACKUP_FORMAT:
+        raise ValueError("backup manifest format is not recognized")
+    if manifest.get("project_id") != project_id:
+        raise ValueError("backup belongs to a different project (project_id mismatch)")
+    expected = (manifest.get("files") or {}).get(_BACKUP_DB_NAME)
+    if not expected or hashlib.sha256(data).hexdigest() != expected:
+        raise ValueError("backup checksum mismatch; refusing to restore")
+    db_path = _db_path(root)
+    state_dir = db_path.parent
+    fd, stage_name = tempfile.mkstemp(prefix=".restore-stage-", suffix=".sqlite", dir=state_dir)
+    final_tmp: Path | None = None
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        _chmod_private(Path(stage_name))
+        ro = sqlite3.connect(f"file:{stage_name}?mode=ro", uri=True)
+        try:
+            if ro.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                raise ValueError("backup database failed integrity check")
+            row = ro.execute("SELECT version FROM schema_version").fetchone()
+            schema = int(row[0]) if row else 0
+        finally:
+            ro.close()
+        if schema > SCHEMA_VERSION:
+            raise ValueError(f"backup schema v{schema} is newer than supported v{SCHEMA_VERSION}")
+        if db_path.exists() and not force:
+            existing = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+            try:
+                tables = {r[0] for r in existing.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'")}
+                count_queries = {
+                    "changes": "SELECT COUNT(*) FROM changes",
+                    "claims": "SELECT COUNT(*) FROM claims",
+                    "decisions": "SELECT COUNT(*) FROM decisions",
+                    "handoffs": "SELECT COUNT(*) FROM handoffs",
+                    "task_outcomes": "SELECT COUNT(*) FROM task_outcomes",
+                }
+                total = sum(existing.execute(query).fetchone()[0]
+                            for table, query in count_queries.items() if table in tables)
+            finally:
+                existing.close()
+            if total:
+                raise ValueError("target state is not empty; stop Bridge clients and pass --force to overwrite")
+        fd, final_name = tempfile.mkstemp(prefix=".restore-final-", suffix=".sqlite", dir=state_dir)
+        os.close(fd)
+        final_tmp = Path(final_name)
+        src = sqlite3.connect(f"file:{stage_name}?mode=ro", uri=True)
+        dst = sqlite3.connect(str(final_tmp))
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
+        _chmod_private(final_tmp)
+        for suffix in ("-wal", "-shm", "-journal"):
+            sidecar = db_path.with_name(db_path.name + suffix)
+            if sidecar.exists():
+                sidecar.unlink()
+        os.replace(final_tmp, db_path)
+        final_tmp = None
+        _chmod_private(db_path)
+        return {"ok": True, "restored_from": str(backup_path), "project_id": project_id,
+                "schema_version": schema}
+    finally:
+        for leftover in (Path(stage_name), final_tmp):
+            if leftover is not None and leftover.exists():
+                leftover.unlink()
 
 
 def compact_status_text(root: Path) -> str:
