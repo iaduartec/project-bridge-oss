@@ -43,7 +43,7 @@ def run_node_source(source):
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-from project_bridge import installer  # noqa: E402
+from project_bridge import bridge, installer  # noqa: E402
 
 
 class AdapterTest(unittest.TestCase):
@@ -134,6 +134,81 @@ try {{
         result = run_node_source(source)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.root / '.agents/state/project-bridge.sqlite').exists())
+
+
+    @unittest.skipIf(sys.platform == 'win32', 'isolated-install harness assumes a POSIX PATH/python3 layout')
+    def test_package_mode_isolated_install_plugin_and_mcp_share_one_bridge(self):
+        # Regression: with uv/pipx-style isolated installs the system python3
+        # cannot import project_bridge and OpenCode's PATH may lack `bridge`
+        # entirely. Package mode must resolve both plugin and MCP through
+        # the per-machine local config written by init, and the receipts
+        # they mint must carry one and the same bridge version.
+        scrub_keys = ('PROJECT_BRIDGE_PYTHON', 'PROJECT_BRIDGE_ADAPTER', 'PYTHONPATH', 'PROJECT_BRIDGE_ROOT')
+        saved = {key: os.environ.pop(key, None) for key in scrub_keys}
+        saved_path = os.environ.get('PATH', '')
+        root = Path(self.temp.name) / 'pkg-workspace'
+        root.mkdir(parents=True)
+        try:
+            bare_env = {k: v for k, v in os.environ.items() if k not in scrub_keys}
+            probe = subprocess.run([sys.executable, '-c', 'import project_bridge'],
+                                   cwd=root, capture_output=True, text=True, env=bare_env, timeout=15)
+            if probe.returncode == 0:
+                self.skipTest('bare interpreter can import project_bridge; isolation precondition unavailable')
+            subprocess.run(['git', 'init', '-q', str(root)], check=True)
+            result = installer.init_project(root, agents=['opencode'], kit=False)
+            self.assertTrue(result['ok'], result)
+            subprocess.run(['git', '-C', str(root), 'add', '.'], check=True)
+            subprocess.run(['git', '-C', str(root), '-c', 'user.name=Test', '-c', 'user.email=t@example.invalid',
+                            'commit', '-qm', 'fixture'], check=True)
+            # No `bridge` executable directory on PATH, no PYTHONPATH: plugin
+            # setup (boot + idle) must still reach the chosen installation.
+            node_command()  # resolve (and cache) Node before PATH is scrubbed
+            os.environ['PATH'] = os.defpath
+            module = (root / '.opencode/plugins/project-bridge.ts').as_uri()
+            source = f'''import plugin from {json.dumps(module)};
+const cleanup = await plugin.setup({{
+  location: {{directory: {json.dumps(str(root))}}},
+  event: {{async *subscribe() {{yield {{type:"session.idle",sessionID:"isolated-idle"}}}}}}
+}});
+await new Promise(resolve => setTimeout(resolve, 2000));
+cleanup();
+'''
+            node_result = run_node_source(source)
+            self.assertEqual(node_result.returncode, 0, node_result.stderr)
+            # MCP through the local override command, same scrubbed process env.
+            entry = json.loads((root / '.opencode/opencode.json').read_text())['mcp']['servers']['project-bridge']
+            env = dict(os.environ)
+            env.update(entry.get('environment', {}))
+            env.update(PROJECT_BRIDGE_ROOT=str(root), PROJECT_BRIDGE_AGENT='opencode')
+            requests = [
+                {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
+                 'params': {'protocolVersion': '2024-11-05', 'capabilities': {},
+                            'clientInfo': {'name': 'opencode', 'version': 'test'}}},
+                {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+                {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
+                 'params': {'name': 'project_status', 'arguments': {}}},
+            ]
+            mcp_result = subprocess.run(entry['command'], cwd=root, env=env, input='\n'.join(
+                json.dumps(r) for r in requests) + '\n', text=True, capture_output=True, timeout=30)
+            self.assertEqual(mcp_result.returncode, 0, mcp_result.stderr)
+            responses = {r['id']: r for r in (json.loads(line) for line in mcp_result.stdout.splitlines()) if 'id' in r}
+            self.assertFalse(responses[2]['result'].get('isError'), responses[2])
+            self.assertEqual(responses[1]['result']['serverInfo']['version'], bridge.bridge_version())
+            with closing(sqlite3.connect(root / '.agents/state/project-bridge.sqlite')) as conn, conn:
+                rows = conn.execute('SELECT component, bridge_version FROM adapter_observations').fetchall()
+            by_component = {}
+            for component, version in rows:
+                by_component.setdefault(component, version)
+            self.assertEqual(set(by_component), {'plugin', 'idle', 'mcp'}, rows)
+            # One installation, one version: plugin and MCP agree.
+            self.assertEqual(set(by_component.values()), {bridge.bridge_version()})
+        finally:
+            os.environ['PATH'] = saved_path
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
 
 
 if __name__ == '__main__':

@@ -21,4 +21,7 @@
 !/.codex/config.toml
 !/.codex/hooks.json
 !opencode.json
+# Per-machine Bridge installation resolution (written by bridge init; never commit)
+/.opencode/opencode.json
+.agents/config/local.json
 # <<< project-bridge <<<

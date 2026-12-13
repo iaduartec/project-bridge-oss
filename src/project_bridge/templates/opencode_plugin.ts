@@ -23,13 +23,18 @@
 // Portability: the repository root comes from OpenCode's own location
 // (`ctx.location.project.canonical` / `ctx.location.directory`), re-resolved
 // with git so a session started in a subdirectory still finds the root. No
-// absolute path and no project name is hardcoded. In package mode (pip
-// install) the adapter is invoked as `python3 -m project_bridge.adapter`;
-// set PROJECT_BRIDGE_ADAPTER to override the entry point.
+// absolute path and no project name is hardcoded in versioned files.
+// Resolution order in package mode: PROJECT_BRIDGE_ADAPTER override, then
+// the kit adapter file when present, then PROJECT_BRIDGE_PYTHON, then the
+// per-machine `.agents/config/local.json` written by `bridge init` (the
+// interpreter and package path of the Bridge installation chosen there —
+// this is what makes uv/pipx-isolated installs work when OpenCode's PATH
+// differs from the terminal's), then `python3 -m project_bridge.adapter`.
 
 import { execFile } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { createHash } from "node:crypto"
+import { isAbsolute } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const AGENT = "opencode"
@@ -92,12 +97,44 @@ async function resolveRoot(base: string): Promise<string> {
   return base
 }
 
-function adapterArgs(root: string, component: string): { cmd: string; args: string[] } {
+// Per-machine Bridge installation recorded by `bridge init` in package mode
+// (gitignored; refreshed by re-running init/integrate). Absent or invalid
+// config falls through to the PATH-based defaults below.
+function localBridgeConfig(root: string): { python: string; pythonpath: string } | null {
+  try {
+    const parsed = JSON.parse(readFileSync(`${root}/.agents/config/local.json`, "utf8"))
+    const python = String(parsed?.python_executable ?? "")
+    const pythonpath = String(parsed?.pythonpath ?? "")
+    // Only the absolute interpreter recorded by `bridge init` is trusted
+    // here; relative names fall through to the environment/PATH defaults.
+    if (python && isAbsolute(python) && existsSync(python)) return { python, pythonpath }
+  } catch {
+    // No local config on this machine: use the environment/PATH defaults.
+  }
+  return null
+}
+
+function adapterArgs(
+  root: string,
+  component: string,
+): { cmd: string; args: string[]; env?: Record<string, string> } {
   const py = process.env.PROJECT_BRIDGE_PYTHON || "python3"
   const override = process.env.PROJECT_BRIDGE_ADAPTER
   if (override) return { cmd: py, args: override.split(" ").filter(Boolean).concat([AGENT, component]) }
   const script = `${root}/${REL_ADAPTER}`
   if (existsSync(script)) return { cmd: py, args: [script, AGENT, component] }
+  if (!process.env.PROJECT_BRIDGE_PYTHON) {
+    const local = localBridgeConfig(root)
+    if (local) {
+      const env: Record<string, string> = {}
+      if (local.pythonpath) {
+        const sep = process.platform === "win32" ? ";" : ":"
+        const existing = process.env.PYTHONPATH
+        env.PYTHONPATH = existing ? `${local.pythonpath}${sep}${existing}` : local.pythonpath
+      }
+      return { cmd: local.python, args: ["-m", "project_bridge.adapter", AGENT, component], env }
+    }
+  }
   return { cmd: py, args: ["-m", "project_bridge.adapter", AGENT, component] }
 }
 
@@ -125,7 +162,11 @@ const projectBridge: PluginDefinition = {
     // since this module was loaded, the adapter refuses (non-zero exit) and
     // setup throws — stale code must not certify itself.
     const boot = adapterArgs(root, "plugin")
-    const bootResult = await exec(boot.cmd, boot.args, { cwd: root, env, input: "{}" })
+    const bootResult = await exec(boot.cmd, boot.args, {
+      cwd: root,
+      env: { ...env, ...(boot.env ?? {}) },
+      input: "{}",
+    })
     if (bootResult.code !== 0) {
       throw new Error(`project-bridge adapter refused loaded plugin: ${bootResult.stderr.slice(0, 200)}`)
     }
@@ -157,6 +198,7 @@ const projectBridge: PluginDefinition = {
               cwd: root,
               env: {
                 ...env,
+                ...(idle.env ?? {}),
                 PROJECT_BRIDGE_SESSION_ID: sessionID,
                 ...(loadedConfigHash ? { PROJECT_BRIDGE_LOADED_CONFIG_HASH: loadedConfigHash } : {}),
                 ...(loadedVersion ? { PROJECT_BRIDGE_LOADED_VERSION: loadedVersion } : {}),

@@ -12,25 +12,46 @@ server) plus optional lifecycle hooks. Agent identity is a slug
 
 See the [real cross-client review](live-handoff.md) for command paths, approvals and receipts.
 
-## OpenAI Codex — live MCP, hooks pending
+## OpenAI Codex — live MCP and hooks verified
 
 Setup: `bridge init --agents codex` writes a managed block to
 `.codex/config.toml` (`[mcp_servers.project-bridge]`, command `bridge`)
-and `.codex/hooks.json` (SessionStart → `bridge context`, Stop →
-`bridge auto-record`).
+and `.codex/hooks.json`. Hooks route through the lifecycle adapter
+(so they mint `start`/`stop` receipts): SessionStart (including
+`compact`/`fork`) injects compact status, Stop records a snapshot, and a
+synchronous SessionEnd hook closes the final snapshot. In package mode
+hook commands invoke the committed `.agents/scripts/bridge-launch.py`,
+which resolves the installation pinned in the gitignored
+`.agents/config/local.json` (same contract as OpenCode package mode) —
+refresh it by re-running init after reinstalling Bridge. In kit mode
+hooks call the copied adapter directly. `commandWindows` variants use
+`py -3` with the same entry points (native-Windows Codex hooks are not
+yet verified against a real Windows client).
 
 **Trust requirement:** Codex only loads project `.codex/config.toml` for
 trusted projects. Run Codex in the repo once and accept the trust prompt
 (or set trust in your user config). Until trusted, `codex mcp get
 project-bridge` reports "not found" and doctor's `codex.discovery` FAILs —
 that is Codex's security model working as designed, not a Bridge bug.
-Hooks also require `/hooks` trust inside Codex.
+Hooks separately require review/trust in `/hooks` (bound to the exact
+hook definition hash); untrusted hooks are skipped, including under
+`codex exec`. Changing hook definitions (e.g. upgrading) requires
+re-review. Bridge never bypasses or pre-approves this trust.
 
-Verified 2026-12-13: with a temporary CODEX_HOME trusting the scratch
-project, `codex mcp get project-bridge --json` returned the enabled stdio
-server exactly as configured.
+Verified 2026-12-13 (Codex CLI 0.177.4): with a temporary CODEX_HOME
+trusting the scratch project, `codex mcp get project-bridge --json`
+returned the enabled stdio server exactly as configured. Real `codex
+exec` sessions in an isolated installation with a decoy older `bridge`
+first on PATH: hook receipts minted by the pinned installation while the
+MCP receipt carried the decoy version — doctor credited `start`/`stop`,
+left `mcp.operation` UNVERIFIED, did not promote the configuration, and
+explained the divergence with `codex.install-consistency` WARN. With the
+PATH aligned to the chosen installation, doctor reached 14 PASS
+(discovery, MCP operation, start/stop operations). Hook execution was
+exercised in the temporary home with Codex's documented non-interactive
+automation flags; interactive `/hooks` approval remains a human step.
 
-## OpenCode — live MCP, plugin loading unresolved
+## OpenCode — live MCP and plugin, verified in both install modes
 
 Setup: `bridge init --agents opencode` merges `mcp.servers.project-bridge`
 (V2 shape) into `opencode.json` and installs `.opencode/plugins/project-bridge.ts`.
@@ -45,16 +66,68 @@ Setup: `bridge init --agents opencode` merges `mcp.servers.project-bridge`
 - Verified 2026-12-13: `opencode run` in a Bridge-initialised repo called
   `project_status` through this MCP server and minted an `opencode/mcp`
   adapter receipt (doctor operation evidence).
+- Verified 2026-12-13 with OpenCode 2.5.1 against an isolated install
+  whose interpreter is invisible to the system `python3`, with a decoy
+  older `bridge` first on the service PATH: package mode and kit mode
+  each reached doctor 14 PASS — configuration, backend probe, MCP and
+  plugin loaded in the daemon, MCP operation and idle closure receipts,
+  all minted by the chosen installation's version. Sessions used a
+  private standalone server or a throwaway `serve` port; the shared
+  service was not restarted. Note `opencode run` alone may exit before
+  the `session.idle` closure receipt; a persistent server/session is
+  needed for that layer.
 - Doctor's `opencode.mcp.loaded`/`plugin.loaded` checks need a running
   OpenCode daemon serving that exact project; without one they FAIL
-  for unavailable or inactive components. MCP loaded in the review fixture, but the plugin check failed.
+  for unavailable or inactive components. The first doctor query after
+  opening a project can race the daemon's asynchronous load; re-running
+  doctor reflects the loaded state.
 
-Targets OpenCode V2. In package mode the plugin runs
-`python3 -m project_bridge.adapter`. If uv or pipx isolated the package,
-set `PROJECT_BRIDGE_PYTHON` for OpenCode to the Python executable in that
-tool environment. Check with `"$PROJECT_BRIDGE_PYTHON" -c "import project_bridge.adapter"`.
- `opencode-project` wrapper exists in
+Targets OpenCode V2. `opencode-project` wrapper exists in
 kit mode for synchronous CLI closures.
+
+### Per-machine resolution (package mode)
+
+The shared `opencode.json` entry
+stays `["bridge", "mcp"]` so the versioned config is identical on every
+machine. When you run `bridge init --agents opencode` (or
+`bridge integrate opencode`), Bridge additionally writes two **gitignored**
+local files recording the installation that ran the init:
+
+- `.agents/config/local.json` — `python_executable` and `pythonpath`
+  (the directory containing the `project_bridge` package).
+- `.opencode/opencode.json` — a same-named MCP server entry pinning that
+  interpreter (`<python> -m project_bridge.cli mcp` with `PYTHONPATH` set).
+  Per OpenCode precedence this replaces the shared entry on this machine.
+
+The plugin resolves the adapter in this order: `PROJECT_BRIDGE_ADAPTER`
+override → kit adapter file (kit mode) → `PROJECT_BRIDGE_PYTHON` → the
+local config above → `python3 -m project_bridge.adapter`. This makes
+uv/pipx-isolated installs work even when the OpenCode service's PATH has
+no `bridge` (or a different one) and the system `python3` cannot import
+`project_bridge`. Plugin and MCP then run the same chosen installation;
+doctor probes the effective (local-override) command and only credits
+receipts whose Bridge version matches.
+
+Lifecycle of the local files:
+
+- **Created** by `bridge init` / `bridge integrate opencode` in package
+  mode (never in `--kit` mode, whose copied engine is self-contained).
+- **Refreshed** by re-running either command — do this after reinstalling
+  or moving Bridge (e.g. `uv tool upgrade`, switching between uv/pipx/pip)
+  and on any new machine that clones the project. Re-running also updates
+  a pristine older plugin template; a locally edited plugin is reported
+  as a conflict and left untouched for manual review.
+- **When missing** (fresh clone before re-running init): both plugin and
+  MCP fall back to the pre-existing PATH behaviour (`bridge` / `python3`).
+  System-wide pip installs keep working; isolated installs need the
+  re-run above. Doctor reports the effective command it probed.
+
+Both files are covered by the managed `.gitignore` block. If a local file
+was already tracked before upgrading, untrack it (`git rm --cached`) so
+machine-specific absolute paths are never committed. A global/system
+OpenCode config defining the same server name still wins under OpenCode's
+own precedence rules; remove such an entry if the project pin is not
+taking effect.
 
 ## Claude Code — EXPERIMENTAL
 

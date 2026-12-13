@@ -16,10 +16,12 @@ Two modes:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import uuid
 from datetime import datetime
@@ -31,6 +33,24 @@ BEGIN = "# >>> project-bridge >>>"
 END = "# <<< project-bridge <<<"
 
 KNOWN_INTEGRATIONS = ("codex", "opencode", "agy", "claude-code", "gemini-cli")
+
+# SHA-256 of previously shipped pristine opencode plugin templates (text as
+# read through _read_text). When editing the template, add the outgoing
+# template's hash here first so re-init can update untouched copies instead
+# of reporting a conflict; locally edited plugins still conflict for review.
+_OPENCODE_PLUGIN_PREVIOUS_HASHES = frozenset({
+    "e770ee85360bf1aaf7d362ee4dd10a63244950f1d859039691f4cca3b8a59be3",  # 0.1.0a1
+    "a8abfcbcd25c1ee52781ee61b3533eab63c3e04fde9443675bfc3fa2fa5a44a8",  # through 0.1.0a5
+})
+
+# SHA-256 of previously shipped pristine .codex/hooks.json contents (both
+# install modes, through 0.1.0a5): direct `bridge context` / `bridge
+# auto-record` commands that minted no lifecycle receipts. Add the outgoing
+# content's hash here before editing hook templates (same rule as above).
+_CODEX_HOOKS_PREVIOUS_HASHES = frozenset({
+    "c6dfcb5409dcf3e7c9b01c445f41024335f3a86aa5006d257384e31a04d9dbf2",  # package, through 0.1.0a5
+    "1c471ad11e93782c538e7a5e611b008423dd4045d63454ab2fcc004a9e4bfee3",  # kit, through 0.1.0a5
+})
 
 
 def _templates() -> Path:
@@ -205,13 +225,18 @@ def _merge_json_config(plan: Plan, root: Path, rel: str, mutate) -> None:
 
 
 def _install_managed_json(plan: Plan, root: Path, rel: str, content: str,
-                          alternate: str | None = None) -> None:
+                          alternate: str | tuple[str, ...] | None = None,
+                          known_hashes: frozenset[str] | None = None) -> None:
     path = root / rel
     if not path.is_file():
         plan.write(path, content, rel, "added")
-    elif _read_text(path) == content:
+        return
+    existing = _read_text(path)
+    alternates = (alternate,) if isinstance(alternate, str) else (alternate or ())
+    if existing == content:
         plan.results.append((rel, "already-installed"))
-    elif alternate is not None and _read_text(path) == alternate:
+    elif existing in alternates or (
+            known_hashes and hashlib.sha256(existing.encode("utf-8")).hexdigest() in known_hashes):
         plan.write(path, content, rel, "updated")
     else:
         plan.results.append((rel, "conflict"))
@@ -231,25 +256,41 @@ def _codex_files(kit: bool) -> tuple[str, str]:
             'env = { PROJECT_BRIDGE_AGENT = "codex" }\n'
             f"{END}\n"
         )
+        # Hooks route through adapter.py (via the committed launcher) so they
+        # mint start/stop receipts; plain `bridge context`/`auto-record`
+        # minted none. The launcher resolves the installation pinned in the
+        # gitignored local.json (same contract as OpenCode), independent of
+        # Codex's PATH. SessionEnd is synchronous in Codex and closes the
+        # snapshot even if the async Stop hook is cancelled at session end.
+        launch = ".agents/scripts/bridge-launch.py"
+
+        def hook(component: str, **extra: Any) -> dict[str, Any]:
+            root_cmd = "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+            handler = {
+                "type": "command",
+                "command": f'PROJECT_BRIDGE_AGENT=codex python3 "{root_cmd}/{launch}" adapter codex {component}',
+                "commandWindows": f'py -3 "$(git rev-parse --show-toplevel)/{launch}" adapter codex {component}',
+            }
+            if "async_" in extra:  # `async` is a keyword; the JSON key is not
+                extra["async"] = extra.pop("async_")
+            handler.update(extra)
+            return handler
+
         hooks_content = json.dumps({
             "description": "Project Bridge multi-agent coordination hooks",
             "hooks": {
                 "SessionStart": [{
-                    "matcher": "startup|resume|clear",
-                    "hooks": [{
-                        "type": "command",
-                        "command": "PROJECT_BRIDGE_AGENT=codex bridge context",
-                        "timeout": 5, "additionalContextLimit": 1500,
-                        "statusMessage": "Loading multi-agent project status",
-                    }],
+                    "matcher": "startup|resume|clear|compact|fork",
+                    "hooks": [hook("start", timeout=5, additionalContextLimit=1500,
+                                   statusMessage="Loading multi-agent project status")],
                 }],
                 "Stop": [{
-                    "hooks": [{
-                        "type": "command",
-                        "command": "PROJECT_BRIDGE_AGENT=codex bridge auto-record",
-                        "timeout": 10, "async": True,
-                        "statusMessage": "Recording coordination snapshot",
-                    }],
+                    "hooks": [hook("stop", timeout=10, async_=True,
+                                   statusMessage="Recording coordination snapshot")],
+                }],
+                "SessionEnd": [{
+                    "hooks": [hook("stop", timeout=3,
+                                   statusMessage="Recording final coordination snapshot")],
                 }],
             },
         }, indent=2) + "\n"
@@ -264,7 +305,67 @@ def _integrate_codex(plan: Plan, root: Path, kit: bool) -> None:
         plan.results.append((".codex/config.toml", "conflict"))
     else:
         plan.write(path, new_text, ".codex/config.toml", action)
-    _install_managed_json(plan, root, ".codex/hooks.json", hooks_content, _codex_files(not kit)[1])
+    _install_managed_json(plan, root, ".codex/hooks.json", hooks_content,
+                          _codex_files(not kit)[1], known_hashes=_CODEX_HOOKS_PREVIOUS_HASHES)
+    if not kit:
+        # Same per-machine resolution contract as OpenCode: the committed
+        # launcher reads local.json and execs the installation chosen here.
+        _install_local_bridge_config(plan, root, _local_bridge_config())
+        _install_managed_json(plan, root, ".agents/scripts/bridge-launch.py",
+                              _read_text(_templates() / "bridge_launch.py"))
+
+
+def _local_bridge_config() -> dict[str, str]:
+    """Per-machine resolution of the Bridge installation running this init.
+
+    Recorded in the gitignored .agents/config/local.json so the OpenCode
+    plugin/MCP and the Codex hooks launcher use the installation chosen
+    here even when the client's PATH differs from the terminal's (uv tool
+    / pipx installs are invisible to the system python3). Refresh by
+    re-running `bridge init` / `bridge integrate <agent>` after
+    reinstalling Bridge. Values are machine-local paths only; the file is
+    never a trust boundary (clients gate project config separately).
+    """
+    return {
+        "python_executable": sys.executable or "python3",
+        # Directory containing the project_bridge package (site-packages for
+        # installed layouts, src/ for a source checkout).
+        "pythonpath": str(Path(__file__).resolve().parent.parent),
+    }
+
+
+def _install_local_bridge_config(plan: Plan, root: Path, cfg: dict[str, str]) -> None:
+    rel = ".agents/config/local.json"
+    path = root / rel
+    content = json.dumps(cfg, indent=2) + "\n"
+    if not path.is_file():
+        plan.write(path, content, rel, "added")
+        return
+    if _read_text(path) == content:
+        plan.results.append((rel, "already-installed"))
+        return
+    data = _load_json(path)
+    if (isinstance(data, dict) and set(data) == {"python_executable", "pythonpath"}
+            and all(isinstance(v, str) for v in data.values())):
+        plan.write(path, content, rel, "updated")  # refresh a stale machine-local resolution
+    else:
+        plan.results.append((rel, "conflict"))  # hand-edited: keep for review
+
+
+def _install_opencode_plugin(plan: Plan, root: Path) -> None:
+    rel = ".opencode/plugins/project-bridge.ts"
+    content = _read_text(_templates() / "opencode_plugin.ts")
+    path = root / rel
+    if not path.is_file():
+        plan.write(path, content, rel, "added")
+        return
+    existing = _read_text(path)
+    if existing == content:
+        plan.results.append((rel, "already-installed"))
+    elif hashlib.sha256(existing.encode("utf-8")).hexdigest() in _OPENCODE_PLUGIN_PREVIOUS_HASHES:
+        plan.write(path, content, rel, "updated")  # pristine older template: safe to replace
+    else:
+        plan.results.append((rel, "conflict"))  # locally edited: keep for review
 
 
 def _integrate_opencode(plan: Plan, root: Path, kit: bool) -> None:
@@ -285,8 +386,45 @@ def _integrate_opencode(plan: Plan, root: Path, kit: bool) -> None:
         data["mcp"] = mcp
 
     _merge_json_config(plan, root, "opencode.json", mutate)
-    src = _templates() / "opencode_plugin.ts"
-    _install_managed_json(plan, root, ".opencode/plugins/project-bridge.ts", _read_text(src))
+    _install_opencode_plugin(plan, root)
+    local_rel = ".opencode/opencode.json"
+    if kit:
+        # Kit commands are self-contained; drop any stale package-mode local
+        # override so it cannot shadow the kit entry in the shared config.
+        if (root / local_rel).is_file():
+            def drop_local(data):
+                mcp = data.get("mcp") if isinstance(data.get("mcp"), dict) else {}
+                servers = mcp.get("servers") if isinstance(mcp.get("servers"), dict) else {}
+                servers.pop("project-bridge", None)
+                mcp["servers"] = servers
+                data["mcp"] = mcp
+
+            _merge_json_config(plan, root, local_rel, drop_local)
+    else:
+        # Package mode: the shared entry above stays PATH-based and
+        # shareable. A gitignored local override (higher-precedence
+        # .opencode/opencode.json) pins the exact interpreter chosen by
+        # this init; the plugin reads the same resolution from
+        # .agents/config/local.json. Both are refreshed on re-init and
+        # ignored by git, so no machine-specific path is ever committed.
+        cfg = _local_bridge_config()
+        _install_local_bridge_config(plan, root, cfg)
+
+        def mutate_local(data):
+            mcp = data.get("mcp") if isinstance(data.get("mcp"), dict) else {}
+            servers = mcp.get("servers") if isinstance(mcp.get("servers"), dict) else {}
+            servers["project-bridge"] = {
+                "type": "local",
+                "command": [cfg["python_executable"], "-m", "project_bridge.cli", "mcp"],
+                "environment": {
+                    "PROJECT_BRIDGE_AGENT": "opencode",
+                    "PYTHONPATH": cfg["pythonpath"],
+                },
+            }
+            mcp["servers"] = servers
+            data["mcp"] = mcp
+
+        _merge_json_config(plan, root, local_rel, mutate_local)
 
 
 def _integrate_claude_code(plan: Plan, root: Path, kit: bool) -> None:
@@ -416,8 +554,10 @@ def _unsafe_path(root: Path, agents: set[str], kit: bool, shared: bool) -> Path 
     if shared:
         paths.extend(("AGENTS.md", ".gitignore"))
     agent_files = {
-        "codex": (".codex/config.toml", ".codex/hooks.json"),
-        "opencode": ("opencode.json", ".opencode/plugins/project-bridge.ts"),
+        "codex": (".codex/config.toml", ".codex/hooks.json",
+                  ".agents/config/local.json", ".agents/scripts/bridge-launch.py"),
+        "opencode": ("opencode.json", ".opencode/plugins/project-bridge.ts",
+                     ".opencode/opencode.json", ".agents/config/local.json"),
         "claude-code": (".mcp.json",),
         "gemini-cli": (".gemini/settings.json",),
         "agy": (".agents/hooks.json", ".agents/mcp_config.json",
@@ -598,6 +738,7 @@ def uninstall_project(target: Path, agent: str | None = None, purge_state: bool 
         drop_json(".gemini/settings.json", drop_mcp_servers)
     if "opencode" in targets:
         drop_json("opencode.json", drop_opencode)
+        drop_json(".opencode/opencode.json", drop_opencode)
 
     # Only remove exact shipped files. Keep locally modified hooks and plugins.
     def remove_managed(rel, *versions):
@@ -610,9 +751,46 @@ def uninstall_project(target: Path, agent: str | None = None, purge_state: bool 
                 results.append((rel, "conflict"))
 
     if "opencode" in targets:
-        remove_managed(".opencode/plugins/project-bridge.ts", _read_text(_templates() / "opencode_plugin.ts"))
+        # Remove the plugin only when pristine (current or a previously
+        # shipped template); keep locally edited copies for review.
+        rel = ".opencode/plugins/project-bridge.ts"
+        path = root / rel
+        if path.is_file():
+            existing = _read_text(path)
+            if (existing == _read_text(_templates() / "opencode_plugin.ts")
+                    or hashlib.sha256(existing.encode("utf-8")).hexdigest() in _OPENCODE_PLUGIN_PREVIOUS_HASHES):
+                removals.append(path)
+                results.append((rel, "removed"))
+            else:
+                results.append((rel, "conflict"))
+    # Machine-local resolution is generated only (see _local_bridge_config)
+    # and shared by the Codex and OpenCode integrations: remove it only when
+    # both are targeted, so a single-agent uninstall cannot strand the other.
+    if {"codex", "opencode"} <= set(targets):
+        rel = ".agents/config/local.json"
+        path = root / rel
+        if path.is_file():
+            data = _load_json(path)
+            if (isinstance(data, dict) and set(data) == {"python_executable", "pythonpath"}
+                    and all(isinstance(v, str) and v for v in data.values())):
+                removals.append(path)
+                results.append((rel, "removed"))
+            else:
+                results.append((rel, "conflict"))
     if "codex" in targets:
-        remove_managed(".codex/hooks.json", _codex_files(False)[1], _codex_files(True)[1])
+        # Pristine hooks (current either mode, or a previously shipped
+        # template) are removed; edited hooks are kept for review.
+        rel = ".codex/hooks.json"
+        path = root / rel
+        if path.is_file():
+            existing = _read_text(path)
+            if (existing in (_codex_files(False)[1], _codex_files(True)[1])
+                    or hashlib.sha256(existing.encode("utf-8")).hexdigest() in _CODEX_HOOKS_PREVIOUS_HASHES):
+                removals.append(path)
+                results.append((rel, "removed"))
+            else:
+                results.append((rel, "conflict"))
+        remove_managed(".agents/scripts/bridge-launch.py", _read_text(_templates() / "bridge_launch.py"))
     if "agy" in targets:
         kit_files = _agy_files(True)
         for rel, content in _agy_files(False).items():

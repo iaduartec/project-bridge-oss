@@ -29,7 +29,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-PROJECT_BRIDGE_VERSION = "0.1.0a5"
+PROJECT_BRIDGE_VERSION = "0.1.0a6"
 SCHEMA_VERSION = 4
 
 # Agent identities are slugs. The known set below ships with first-class
@@ -655,8 +655,13 @@ def adapter_config_hash(root: Path, agent: str) -> str:
     if agent == "opencode":
         candidates.append(root / ".opencode" / "plugins" / "project-bridge.ts")
         candidates.append(root / "opencode.json")
+        # Per-machine resolution (package mode): a resolution change must
+        # invalidate receipts minted under the previous installation.
+        candidates.append(root / ".opencode" / "opencode.json")
+        candidates.append(root / ".agents" / "config" / "local.json")
     if agent == "codex":
-        candidates.extend([root / ".codex" / "hooks.json", root / ".codex" / "config.toml"])
+        candidates.extend([root / ".codex" / "hooks.json", root / ".codex" / "config.toml",
+                           root / ".agents" / "config" / "local.json"])
     if agent == "agy":
         candidates.extend((root / ".agents" / "plugins" / "project-bridge").glob("*.json"))
         candidates.append(root / ".agents" / "mcp_config.json")
