@@ -1,5 +1,7 @@
 # Project Bridge
 
+**Switch agents. Keep context. Continue working.**
+
 [Español](https://github.com/iaduartec/project-bridge-oss/blob/main/README.es.md) · [PyPI](https://pypi.org/project/project-bridge-oss/) · [Documentation](https://github.com/iaduartec/project-bridge-oss/blob/main/docs/index.md) · [MIT](https://github.com/iaduartec/project-bridge-oss/blob/main/LICENSE)
 
 **Switch coding agents in the same Git checkout without copying a chat transcript.** Project Bridge is a local CLI and Model Context Protocol (MCP) server. It gives agents a shared view of work in progress, decisions and review requests. **Alpha** · Python 3.11+ · Git · no Python runtime dependencies.
@@ -24,6 +26,10 @@ claude-code sees 1 pending handoff
 claude-code completed review: approved
 codex released claim
 ```
+
+[Watch the CLI demo](https://raw.githubusercontent.com/iaduartec/project-bridge-oss/main/assets/handoff.gif) (19 seconds, simulated agents, selected terminal output) · [Real Codex → OpenCode → Codex review](https://github.com/iaduartec/project-bridge-oss/blob/main/docs/live-handoff.md)
+
+In the live test, OpenCode caught an empty-name bug after the first Codex session closed. A new Codex session retrieved the review and released the claim. The [recovery benchmark](https://github.com/iaduartec/project-bridge-oss/blob/main/docs/benchmarks.md) also shows when a short handoff file is cheaper to read.
 
 ## Install the CLI
 
@@ -54,8 +60,8 @@ Review configured commands before running live `bridge doctor`. It can launch cl
 
 | Client | Evidence recorded in the [compatibility matrix](https://github.com/iaduartec/project-bridge-oss/blob/main/docs/research/compatibility-matrix.md) |
 | --- | --- |
-| OpenCode V2 | One CLI tool call with receipt. Daemon loading and session closure pending. |
-| Codex | Trusted project discovery and backend probe. Live call pending. |
+| OpenCode V2 | Live review and MCP loading observed. Plugin loading and closure pending. |
+| Codex | Live MCP calls in two sessions with an explicit executable. Hooks pending. |
 | Claude Code, Gemini CLI, Antigravity | Experimental. Approval, trust or workspace binding may be needed. |
 | Other MCP clients | Stdio protocol tests. Check your client separately. |
 
@@ -69,3 +75,5 @@ Review configured commands before running live `bridge doctor`. It can launch cl
 - Prefer the package on native Windows. Kit launchers and some hooks require a POSIX shell. See [architecture](https://github.com/iaduartec/project-bridge-oss/blob/main/docs/architecture.md) and [local benchmarks](https://github.com/iaduartec/project-bridge-oss/blob/main/docs/benchmarks.md).
 
 [Security reports](https://github.com/iaduartec/project-bridge-oss/blob/main/SECURITY.md) · [Support](https://github.com/iaduartec/project-bridge-oss/blob/main/SUPPORT.md) · [Contributing](https://github.com/iaduartec/project-bridge-oss/blob/main/CONTRIBUTING.md) · [Roadmap](https://github.com/iaduartec/project-bridge-oss/blob/main/ROADMAP.md) · [Changelog](https://github.com/iaduartec/project-bridge-oss/blob/main/CHANGELOG.md)
+
+<!-- mcp-name: io.github.iaduartec/project-bridge -->

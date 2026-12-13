@@ -36,7 +36,8 @@ class ProtocolTest(unittest.TestCase):
             return server.handle({"jsonrpc": "2.0", "id": 5, "method": method, "params": params})
 
         key = "io.modelcontextprotocol/protocolVersion"
-        meta = {key: "2026-07-28"}
+        meta = {key: "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}
+        self.assertEqual(request("server/discover", _meta={key: meta[key]})["error"]["code"], -32602)
         discovery = request("server/discover", _meta=meta)["result"]
         self.assertIn(meta[key], discovery["supportedVersions"])
         self.assertEqual(discovery["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "project-bridge")
@@ -51,11 +52,40 @@ class ProtocolTest(unittest.TestCase):
             self.assertEqual(error["data"]["requested"], "unknown")
             self.assertEqual(error["data"]["supported"], discovery["supportedVersions"])
             call.assert_not_called()
-            self.assertEqual(request("tools/call", _meta=meta)["result"]["resultType"], "complete")
+            self.assertEqual(request("tools/call", name="project_status", _meta=meta)["result"]["resultType"], "complete")
         self.assertNotIn("resultType", request("tools/list")["result"])
         for version in server.LEGACY_PROTOCOL_VERSIONS:
             self.assertEqual(request("initialize", protocolVersion=version)["result"]["protocolVersion"], version)
         self.assertEqual(request("initialize", protocolVersion="unknown")["result"]["protocolVersion"], "2025-11-25")
+
+    def test_malformed_calls_never_dispatch(self):
+        from project_bridge import server
+        req = {"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "claim_task"}}
+        with patch.object(server, "call_tool") as call:
+            self.assertIsNone(server.handle(req))
+            for params in ([], {"name": "nonexistent"}, {"name": "claim_task", "arguments": []}):
+                self.assertEqual(server.handle(dict(req, id=1, params=params))["error"]["code"], -32602)
+            call.assert_not_called()
+
+    def test_state_cannot_follow_directory_links(self):
+        other = self.root / "other"
+        other.mkdir()
+        state = self.root / ".agents/state"
+        state.parent.mkdir(exist_ok=True)
+        if state.exists():
+            state.rename(self.root / "old-state")
+        try:
+            state.symlink_to(other, target_is_directory=True)
+        except OSError:
+            self.skipTest("directory symlinks unavailable")
+        with self.assertRaises(ValueError):
+            bridge.connect(self.root)
+        self.assertEqual(list(other.iterdir()), [])
+
+    def test_secret_values_are_redacted_before_assignment_matching(self):
+        for value in ("Authorization: Bearer syntheticABC123456", "password=synthetic"):
+            self.assertNotIn("synthetic", bridge._sanitize_str(value))
+            self.assertNotIn("synthetic", str(bridge._sanitize_list([value])))
 
     def test_simultaneous_claim_and_session_ownership(self):
         barrier = Barrier(2)

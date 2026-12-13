@@ -29,7 +29,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-PROJECT_BRIDGE_VERSION = "0.1.0a4"
+PROJECT_BRIDGE_VERSION = "0.1.0a5"
 SCHEMA_VERSION = 4
 
 # Agent identities are slugs. The known set below ships with first-class
@@ -72,7 +72,7 @@ SECRET_KEY_RE = re.compile(
     re.I,
 )
 SECRET_VALUE_RE = re.compile(
-    r"(sk-[A-Za-z0-9]{8,}|Bearer\s+[A-Za-z0-9._\-]{8,}|-----BEGIN[A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9_\-]{12,}|xox[baprs]-[A-Za-z0-9-]{12,})"
+    r"(sk-[A-Za-z0-9]{8,}|(?i:Bearer)\s+[^\s,;]+|-----BEGIN[A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9_\-]{12,}|xox[baprs]-[A-Za-z0-9-]{12,})"
 )
 SECRET_ASSIGNMENT_RE = re.compile(
     r"(?i)(api[_-]?key|secret|token|password|passwd|credential|authorization|cookie|private[_-]?key)\s*[:=]\s*([^\s,;]+)"
@@ -284,8 +284,15 @@ def detect_agent(explicit: str | None = None) -> str:
 
 def _db_path(root: Path) -> Path:
     d = root / ".agents" / "state"
+    path = d / "project-bridge.sqlite"
+    for entry in (d.parent, d):
+        if entry.is_symlink() or entry.resolve() != root.resolve() / entry.relative_to(root):
+            raise ValueError("Bridge state must stay inside the project without linked paths")
+    for suffix in ("", "-wal", "-shm", "-journal", f".pre-v{SCHEMA_VERSION}.bak"):
+        if path.with_name(path.name + suffix).is_symlink():
+            raise ValueError("Bridge database and sidecars must not be symbolic links")
     d.mkdir(parents=True, exist_ok=True)
-    return d / "project-bridge.sqlite"
+    return path
 
 
 def connect(root: Path) -> sqlite3.Connection:
@@ -683,8 +690,8 @@ def _sanitize_str(v: Any, max_len: int = 500) -> str:
     if v is None:
         return ""
     s = str(v).strip()
-    s = SECRET_ASSIGNMENT_RE.sub(lambda m: f"{m.group(1)}=[REDACTED]", s)
     s = SECRET_VALUE_RE.sub("[REDACTED]", s)
+    s = SECRET_ASSIGNMENT_RE.sub(lambda m: f"{m.group(1)}=[REDACTED]", s)
     if len(s) > max_len:
         s = s[: max_len - 1] + "\u2026"
     return s
@@ -703,9 +710,7 @@ def _sanitize_list(v: Any, max_items: int = 40) -> list[str]:
     for p in parts[:max_items]:
         if SECRET_VALUE_RE.search(p) or (SECRET_KEY_RE.search(p) and len(p) > 40):
             continue
-        if len(p) > 300:
-            p = p[:299] + "\u2026"
-        out.append(p)
+        out.append(_sanitize_str(p, 300))
     return out
 
 

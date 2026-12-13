@@ -8,13 +8,22 @@ analysis, labelled as such.
 
 ## Executive summary
 
-Solved everywhere: static instruction files, within-vendor subagent
-delegation, MCP as transport. **Not solved by any listed agent:** a
-vendor-neutral, same-repo coordination layer between independently started
-agents — TTL task claims with conflict detection, structured cross-agent
-handoffs, compact shared status, change/decision ledger — with Git as
-source of truth. Closest precedents: Claude Code Agent Teams (Claude-only)
-and Beads (external Dolt-based issue graph).
+Compare by the job to be done. Bridge focuses on a shared checkout,
+expiring claims and a review that survives a client restart. There are
+direct alternatives and complementary workflows.
+
+| Project | Overlap | Practical next step |
+| --- | --- | --- |
+| [MCP Agent Mail](https://github.com/Dicklesworthstone/mcp_agent_mail_rust) | MCP messaging, file reservations and agent identities | Evaluate mapping a handoff ID to a thread before adding another inbox. |
+| [Claude-Mem](https://github.com/thedotmack/claude-mem) | Session memory, compression and retrieval | Keep explicit summaries. Compare retrieval quality and provider-reported usage before adding automated capture. |
+| [CCPM](https://github.com/automazeio/ccpm) | Issues and parallel worktrees | Test external issue references. Separate checkouts do not share Bridge SQLite automatically. |
+| [Beads](https://github.com/gastownhall/beads) | Task graph, claims, memory and resume | Link task IDs instead of duplicating a dependency graph. |
+
+The [benchmark](../benchmarks.md) shows that a short handoff file can use
+less context than Bridge. The [live test](../live-handoff.md) gives stronger
+evidence for executable diagnostics and sender-side retrieval than for
+adding a cloud service. Demand for cross-worktree synchronization remains
+unmeasured.
 
 ## Per-tool findings
 
@@ -86,8 +95,10 @@ and Beads (external Dolt-based issue graph).
   stdlib-SQLite, MCP-first, local-only, Git-authoritative niche differs.
 
 ### MCP ecosystem
-- Official MCP Registry + GitHub MCP Registry (community registries).
-  Memory-as-MCP community servers exist (e.g. memory-bank-mcp).
+- The [official MCP Registry](https://github.com/modelcontextprotocol/registry) is a metadata catalogue, not an artifact host. It accepts local package and remote server entries through `mcp-publisher`; its preview may change or reset. PyPI is supported, with `mcp-name: <server-name>` in the PyPI README as the ownership marker. [Publishing guide](https://github.com/modelcontextprotocol/registry/blob/main/docs/modelcontextprotocol-io/quickstart.mdx) · [package types](https://github.com/modelcontextprotocol/registry/blob/main/docs/modelcontextprotocol-io/package-types.mdx).
+- **Bridge distribution checked 2026-12-13:** [PyPI](https://pypi.org/project/project-bridge-oss/) serves alpha `0.1.0a4`, Python ≥3.11, with provenance attestations. It exposes a `bridge` executable; the MCP stdio entry is `bridge mcp`. The PyPI description does not currently show the required `mcp-name:` marker, so registry ownership validation is not yet satisfied. [Draft manifest and remaining checks](ecosystem.md#official-mcp-registry).
+- Discovery directories have different rules. `wong2/awesome-mcp-servers` directs submissions to [mcpservers.org/submit](https://mcpservers.org/submit), not PRs ([source](https://github.com/wong2/awesome-mcp-servers)); `punkpeye/awesome-mcp-servers` accepts PRs for installable public-repository servers ([contribution rules](https://github.com/punkpeye/awesome-mcp-servers/blob/main/CONTRIBUTING.md)). Do not submit a remote-only listing for this local stdio server.
+- The Registry's public API lookup for Bridge could not be independently retrieved in this research run; listing status is **unverified**, not confirmed absent. No external submission was made.
 
 ## Standards status (verified 2026-12-13)
 
@@ -112,8 +123,10 @@ and Beads (external Dolt-based issue graph).
 
 1. Ride the solved standards: AGENTS.md (static), MCP stdio (transport),
    native per-client config files (wiring).
-2. Sell the unsolved layer: vendor-neutral claims-with-TTL, typed handoffs,
+2. Evaluate the coordination workflow through vendor-neutral claims-with-TTL, typed handoffs,
    compact shared ledger — differentiated from Claude Teams (single-vendor)
    and Beads (heavier external tracker).
-3. Track two moving targets: MCP modern revision adoption, and the
-   Gemini CLI → Antigravity migration.
+3. Track MCP modern revision adoption and the changing client distribution
+   surfaces. Gemini CLI's current documentation still describes an active
+   extension gallery, so the former migration warning is not evidence that
+   its gallery is discontinued.
