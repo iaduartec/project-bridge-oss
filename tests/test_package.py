@@ -7,6 +7,7 @@ Run: python3 -m unittest tests.test_package  (package installed or src on path)
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -124,6 +125,29 @@ class SchemaV4Test(unittest.TestCase):
             self.root, "gemini-cli", "test", "t2", "T2", "verify",
             from_agent="codex")
         self.assertTrue(created["ok"], created)
+
+
+class CliCallTest(unittest.TestCase):
+    def setUp(self):
+        self.root = _git_repo()
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def test_call_accepts_json_argument_and_stdin(self):
+        env = dict(os.environ, PROJECT_BRIDGE_ROOT=str(self.root))
+        argv_form = subprocess.run(
+            [sys.executable, "-m", "project_bridge.cli", "call", "project_status",
+             '{"agent":"codex"}'],
+            capture_output=True, text=True, cwd=self.root, env=env, timeout=30)
+        self.assertEqual(argv_form.returncode, 0, argv_form.stderr)
+        self.assertIn(self.root.name, argv_form.stdout)
+        stdin_form = subprocess.run(
+            [sys.executable, "-m", "project_bridge.cli", "call", "project_status"],
+            input='{"agent":"codex"}', capture_output=True, text=True,
+            cwd=self.root, env=env, timeout=30)
+        self.assertEqual(stdin_form.returncode, 0, stdin_form.stderr)
+        self.assertIn(self.root.name, stdin_form.stdout)
 
 
 class InstallerTest(unittest.TestCase):

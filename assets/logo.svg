@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Project Bridge">
+  <title>Project Bridge</title>
+  <desc>An arch bridge whose deck is formed by connected agent nodes.</desc>
+  <!-- deck -->
+  <rect x="14" y="78" width="100" height="7" rx="3.5" fill="#2f6fed"/>
+  <!-- arch -->
+  <path d="M22 78 A42 42 0 0 1 106 78" fill="none" stroke="#2f6fed" stroke-width="6" stroke-linecap="round"/>
+  <!-- hangers -->
+  <path d="M38 57 V78 M64 36 V78 M90 57 V78" stroke="#2f6fed" stroke-width="4" stroke-linecap="round"/>
+  <!-- agent nodes on the deck -->
+  <circle cx="30" cy="81" r="8" fill="#f59e0b"/>
+  <circle cx="55" cy="81" r="8" fill="#10b981"/>
+  <circle cx="80" cy="81" r="8" fill="#8b5cf6"/>
+  <circle cx="102" cy="81" r="8" fill="#ef4444"/>
+</svg>

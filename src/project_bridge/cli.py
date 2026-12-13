@@ -19,7 +19,10 @@ from pathlib import Path
 from . import bridge, installer
 
 LEGACY_COMMANDS = {
-    "call", "auto-record", "json-status", "agy-project-name",
+    # NOTE: "call" is intentionally NOT here — the console CLI implements it
+    # (TOOL + optional JSON argument/stdin). The legacy stdin-only form
+    # remains available as `python3 -m project_bridge.bridge call TOOL`.
+    "auto-record", "json-status", "agy-project-name",
     "agy-ensure-binding", "agy-stop", "agy-preinvocation",
 }
 

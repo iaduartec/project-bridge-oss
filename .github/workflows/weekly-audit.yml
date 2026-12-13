@@ -1,0 +1,58 @@
+name: Weekly audit
+
+# Deterministic maintenance: full test suites + security scans every Monday.
+# On failure it opens (or updates) a single tracking issue — no automated
+# fixes, no auto-merge, no AI tokens. Dependency version bumps are handled
+# separately by Dependabot (.github/dependabot.yml) as reviewable PRs.
+
+on:
+  schedule:
+    - cron: "17 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  audit:
+    name: tests + security scans
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install -e .
+      - name: Unit suites
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          python tests/test_bridge.py
+          python -m unittest tests.test_protocol tests.test_doctor tests.test_adapter tests.test_package
+          python tests/test_agy.py
+          python tests/test_coordination_e2e.py
+      - name: Bandit
+        run: |
+          python -m pip install bandit
+          bandit -r src/project_bridge -ll
+      - name: pip-audit
+        run: |
+          python -m pip install pip-audit
+          pip-audit --local
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Open tracking issue on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TITLE="Weekly audit failure ($(date -u +%F))"
+          if gh issue list --state open --search "\"Weekly audit failure\" in:title" --json number --jq 'length' | grep -q '^0$'; then
+            gh issue create --title "$TITLE" --body "The scheduled weekly audit failed. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" --label "security"
+          else
+            gh issue comment "$(gh issue list --state open --search '"Weekly audit failure" in:title' --json number --jq '.[0].number')" --body "Another weekly audit failure: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          fi

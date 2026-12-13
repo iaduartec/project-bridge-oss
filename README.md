@@ -1,6 +1,10 @@
+<p align="center"><img src="assets/logo.svg" alt="Project Bridge logo" width="110"></p>
+
 # Project Bridge
 
-**Shared context. Coordinated agents. Seamless handoffs.**
+**Local-first coordination for AI coding agents.**
+
+**Switch agents. Keep context. Continue working.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
@@ -70,18 +74,14 @@ coordinates through Bridge. Full walkthrough:
 
 ## How it works
 
-```
-┌────────────┐  ┌────────────┐  ┌────────────┐  ┌────────────┐
-│   Codex    │  │  OpenCode  │  │Claude Code │  │ Gemini/AGY │
-└─────┬──────┘  └─────┬──────┘  └─────┬──────┘  └─────┬──────┘
-      │ MCP tools / hooks / CLI      │               │
-      └──────────────┬───────────────┴───────────────┘
-                     ▼
-          ┌─────────────────────┐        ┌──────────────────┐
-          │  Project Bridge      │        │  Git (authority) │
-          │  .agents/state/*.    │        │  code, branches, │
-          │  sqlite (local only) │        │  commits, merges │
-          └─────────────────────┘        └──────────────────┘
+```mermaid
+flowchart TB
+    codex["Codex"] --> bridge
+    opencode["OpenCode"] --> bridge
+    claude["Claude Code"] --> bridge
+    gemini["Gemini CLI / AGY"] --> bridge
+    bridge["Project Bridge<br/>(.agents/state/*.sqlite — local only)"]
+    bridge --> git["Git — authoritative<br/>code, branches, commits, merges"]
 ```
 
 - Engine: Python stdlib + SQLite (WAL, schema-versioned migrations,

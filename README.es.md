@@ -1,6 +1,10 @@
+<p align="center"><img src="assets/logo.svg" alt="Logo de Project Bridge" width="110"></p>
+
 # Project Bridge
 
-**Contexto compartido. Agentes coordinados. Entregas sin fricción.**
+**Coordinación local-first para agentes de programación con IA.**
+
+**Cambia de agente. Conserva el contexto. Sigue trabajando.**
 
 [![Licencia: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
