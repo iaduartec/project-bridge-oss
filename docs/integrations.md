@@ -5,6 +5,31 @@ Status labels: **VERIFIED** = exercised with the real client;
 **UNSUPPORTED**. Evidence dated 2026-12-13 — see
 `docs/research/compatibility-matrix.md` for the full matrix.
 
+## Compatibility tiers
+
+- **Tier 1 — verified and supported:** OpenCode (package and kit modes)
+  and Codex (MCP + hooks). Real-client evidence in each section below;
+  regressions are release-blocking.
+- **Tier 2 — experimental, known limitations:** Claude Code, Gemini CLI
+  and Antigravity (AGY). Configuration is implemented and backend-probed,
+  but live verification is currently blocked by login/quota in the test
+  environment (open verification issues #5 and #7). Tier 2 blockers do
+  not block releases.
+- **Tier 3 — generic MCP:** any other MCP client using `bridge mcp`
+  (stdio). Verified generically by protocol tests and by connecting
+  real clients (e.g. OpenClaw's `mcp probe` lists all 16 tools) without
+  a Project Bridge-specific adapter. Note some clients reject
+  `PYTHONPATH`-style environment injection for stdio servers (OpenClaw
+  blocks it for startup safety): point them at a real `bridge`
+  executable from the intended installation instead.
+
+Private predecessor note: the pre-OSS private kit (engine 1.2.x, kit
+copies under `.agents/project-bridge/`) shares the SQLite format and
+may coexist on a machine with the OSS package; they are selected per
+project by its configuration and keep separate state per project root.
+The network tool also named `bridge` (iproute2, `/usr/sbin/bridge` on
+Linux) is unrelated.
+
 All integrations converge on one entry point: `bridge mcp` (stdio MCP
 server) plus optional lifecycle hooks. Agent identity is a slug
 (`codex`, `opencode`, `agy`, `claude-code`, `gemini-cli`, or any custom
@@ -208,3 +233,31 @@ from real-client workflows. WSL runs Linux tools, not native Windows tools.
 
 Ran a real client flow? Open an issue with client version + the relevant
 `bridge doctor` lines. VERIFIED upgrades happen only with that evidence.
+
+## Human-only verification steps (grouped)
+
+These are the only steps that require the project owner; everything else
+is automated. Estimated total: under 10 minutes.
+
+1. **Codex hooks trust (2 min, interactive):** in a Bridge-initialised
+   repo run `codex`, accept the project trust prompt if shown, open
+   `/hooks`, and trust the three Project Bridge hooks (SessionStart,
+   Stop, SessionEnd). Then run one normal Codex turn and
+   `bridge doctor` — `codex.start.operation`/`codex.stop.operation`
+   should report PASS.
+2. **Windows-native Codex hooks (3 min, Windows):** install with
+   `uv tool install --prerelease allow project-bridge-oss`, run
+   `bridge init --agents codex,opencode` in a test repo, repeat step 1,
+   and confirm the same doctor lines. This validates `commandWindows`.
+3. **Claude Code login (only if you want Tier 1 for Claude):** run
+   `claude` once and complete `/login`, approve the project `.mcp.json`
+   server when prompted, ask it to call `project_status`, then
+   `bridge doctor` (closes verification issue #5).
+4. **Gemini CLI auth (only if you want Tier 1 for Gemini):** set an auth
+   method in `~/.gemini/settings.json` per Gemini's docs, trust the
+   folder, call `project_status`, then `bridge doctor` (closes #7).
+   Note the product transition to Antigravity CLI for many users; the
+   AGY integration above is the forward path.
+
+Nothing here may be bypassed by Bridge itself: trust and authentication
+prompts are the clients' security models working as designed.

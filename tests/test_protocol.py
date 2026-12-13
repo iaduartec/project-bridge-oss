@@ -58,6 +58,17 @@ class ProtocolTest(unittest.TestCase):
             self.assertEqual(request("initialize", protocolVersion=version)["result"]["protocolVersion"], version)
         self.assertEqual(request("initialize", protocolVersion="unknown")["result"]["protocolVersion"], "2025-11-25")
 
+    def test_tools_list_carries_read_only_annotations(self):
+        from project_bridge import server
+        listing = server.handle({"jsonrpc": "2.0", "id": 9, "method": "tools/list", "params": {}})["result"]["tools"]
+        by_name = {tool["name"]: tool for tool in listing}
+        self.assertEqual(len(by_name), 16)
+        for name in server.READ_ONLY_TOOLS:
+            self.assertEqual(by_name[name]["annotations"], {"readOnlyHint": True, "destructiveHint": False}, name)
+        for name, tool in by_name.items():
+            if name not in server.READ_ONLY_TOOLS:
+                self.assertEqual(tool["annotations"], {"readOnlyHint": False}, name)
+
     def test_malformed_calls_never_dispatch(self):
         from project_bridge import server
         req = {"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "claim_task"}}

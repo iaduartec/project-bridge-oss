@@ -83,6 +83,115 @@ class LedgerPermissionsTest(unittest.TestCase):
         conn.close()
         mode = stat.S_IMODE((root / '.agents/state/project-bridge.sqlite').stat().st_mode)
         self.assertEqual(mode, 0o600)
+        self.assertEqual(stat.S_IMODE((root / '.agents/state').stat().st_mode), 0o700)
+
+    @unittest.skipIf(sys.platform == 'win32', 'POSIX mode bits do not apply on Windows')
+    def test_preexisting_loose_ledger_and_sidecars_are_tightened(self):
+        root = _git_repo()
+        self.addCleanup(shutil.rmtree, root, True)
+        conn = bridge.connect(root)
+        bridge.record_change(root, agent='codex', summary='synthetic')
+        conn.close()
+        db = root / '.agents/state/project-bridge.sqlite'
+        for candidate in (db, root / '.agents/state'):
+            candidate.chmod(0o644)
+        wal = db.with_name(db.name + '-wal')
+        if wal.exists():
+            wal.chmod(0o644)
+        conn = bridge.connect(root)
+        conn.close()
+        self.assertEqual(stat.S_IMODE(db.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE((root / '.agents/state').stat().st_mode), 0o700)
+        if wal.exists():
+            self.assertEqual(stat.S_IMODE(wal.stat().st_mode), 0o600)
+
+    @unittest.skipIf(sys.platform == 'win32', 'POSIX mode bits do not apply on Windows')
+    def test_migration_backup_and_export_are_owner_only(self):
+        root = _git_repo()
+        self.addCleanup(shutil.rmtree, root, True)
+        conn = bridge.connect(root)
+        conn.execute('UPDATE schema_version SET version=3')
+        conn.commit()
+        conn.close()
+        conn = bridge.connect(root)  # triggers the pre-v4 backup snapshot
+        conn.close()
+        backup = root / '.agents/state/project-bridge.sqlite.pre-v4.bak'
+        self.assertTrue(backup.is_file(), list((root / '.agents/state').iterdir()))
+        self.assertEqual(stat.S_IMODE(backup.stat().st_mode), 0o600)
+        out = root / 'export.json'
+        env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parent.parent / 'src'))
+        result = subprocess.run([sys.executable, '-m', 'project_bridge.cli', 'export', '--out', str(out)],
+                                cwd=root, env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(stat.S_IMODE(out.stat().st_mode), 0o600)
+
+
+class BackupRestoreTest(unittest.TestCase):
+    def setUp(self):
+        self.root = _git_repo()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        result = installer.init_project(self.root, agents=['codex', 'opencode'])
+        assert result['ok'], result
+        bridge.claim_task(self.root, 'transfer-task', agent='codex', session_id='s1')
+        bridge.record_decision(self.root, 'Keep stdlib-only', agent='codex')
+        bridge.request_handoff(self.root, 'opencode', 'review', 'transfer-task', 'Review',
+                               'check transfer', from_agent='codex', session_id='s1')
+        self.backup = self.root.parent / (self.root.name + '-backup.zip')
+
+    def _wipe_state(self):
+        state = self.root / '.agents/state'
+        for path in state.iterdir():
+            if path.name != '.gitkeep':
+                path.unlink()
+
+    def test_round_trip_restores_coordination_state(self):
+        created = bridge.create_backup(self.root, self.backup)
+        self.assertTrue(created['ok'], created)
+        self._wipe_state()
+        self.assertEqual(bridge.get_tasks(self.root)['tasks'], [])
+        restored = bridge.restore_backup(self.root, self.backup)
+        self.assertTrue(restored['ok'], restored)
+        tasks = bridge.get_tasks(self.root)['tasks']
+        self.assertEqual([t['task'] for t in tasks], ['transfer-task'])
+        handoffs = bridge.export_project(self.root)['handoffs']
+        self.assertEqual(len(handoffs), 1)
+        decisions = bridge.get_decisions(self.root)['decisions']
+        self.assertTrue(any('Keep stdlib-only' in json.dumps(d) for d in decisions), decisions)
+
+    def test_restore_refuses_nonempty_wrong_project_and_corruption(self):
+        bridge.create_backup(self.root, self.backup)
+        with self.assertRaises(ValueError):  # non-empty target without force
+            bridge.restore_backup(self.root, self.backup)
+        restored = bridge.restore_backup(self.root, self.backup, force=True)
+        self.assertTrue(restored['ok'])
+        again = bridge.restore_backup(self.root, self.backup, force=True)  # idempotent
+        self.assertTrue(again['ok'])
+        self.assertEqual(len(bridge.get_tasks(self.root)['tasks']), 1)
+        # Wrong project: a different initialized repo has a different id.
+        other = _git_repo()
+        self.addCleanup(shutil.rmtree, other, True)
+        installer.init_project(other, agents=['codex'])
+        with self.assertRaises(ValueError):
+            bridge.restore_backup(other, self.backup, force=True)
+        # Corruption: flip a byte in the archived database payload.
+        import zipfile as _zipfile
+        bad = self.root.parent / (self.root.name + '-bad.zip')
+        with _zipfile.ZipFile(self.backup) as src, _zipfile.ZipFile(bad, 'w') as dst:
+            for name in src.namelist():
+                data = src.read(name)
+                if name.endswith('.sqlite'):
+                    data = bytes([data[0] ^ 0xFF]) + data[1:]
+                dst.writestr(name, data)
+        with self.assertRaises(ValueError):
+            bridge.restore_backup(self.root, bad, force=True)
+
+    def test_backup_refuses_existing_output_and_is_owner_only(self):
+        created = bridge.create_backup(self.root, self.backup)
+        self.assertTrue(created['ok'])
+        with self.assertRaises(ValueError):
+            bridge.create_backup(self.root, self.backup)
+        if sys.platform != 'win32':
+            self.assertEqual(stat.S_IMODE(self.backup.stat().st_mode), 0o600)
 
 
 class SchemaV4Test(unittest.TestCase):

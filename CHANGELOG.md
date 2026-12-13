@@ -7,15 +7,39 @@ minor may break).
 
 ## [Unreleased]
 
-### Fixed
-- Linux ARM64 CI: the `ubuntu-24-arm` matrix label added for 0.1.0a6 is not
-  a supported GitHub-hosted runner label, so that job stayed queued and
-  never ran. The leg now uses the native `ubuntu-24.04-arm` runner (no
-  QEMU/emulation, no self-hosted resources), runs the same full test
-  matrix suites as the other `test` jobs, and asserts
-  `RUNNER_ARCH=ARM64`, `uname -m = aarch64` and
-  `platform.machine() = aarch64` before installing. Compatibility matrix
-  updated accordingly. No release is cut for this CI-only fix.
+## [0.1.0a7] — 2026-12-13
+
+Security release. No CVE is assigned and no exposure incident is known;
+this ships the SQLite permission hardening as an upgrade for existing
+installations.
+
+### Security
+- The coordination ledger (`.agents/state/project-bridge.sqlite`),
+  its WAL/SHM sidecars, pre-migration backups, exports and backups are
+  now owner-only (0600; state directory 0700) on POSIX, from the moment
+  of creation. Databases created by older versions (which used default
+  0644 permissions) are tightened automatically the next time any Bridge
+  command opens the project after upgrading; on Windows, permissions
+  continue to follow the user-profile ACLs. To mitigate before
+  upgrading: `chmod 600 .agents/state/project-bridge.sqlite*`.
+
+### Added
+- `bridge backup` / `bridge restore`: restorable, checksummed snapshot
+  of the full coordination ledger for transferring state between clones
+  (matched by project id, validated before restore, refused against a
+  non-empty target without `--force`, idempotent). Distinct from the
+  informational `bridge export`, and not a live sync mechanism.
+- MCP `tools/list` now carries per-tool annotations (`readOnlyHint`, and
+  `destructiveHint: false` for reads) so generic clients can apply
+  least-privilege approval policies.
+
+### Changed
+- Python 3.14 added to the CI matrix (Linux and Windows) and package
+  classifiers; compatibility tiers (Tier 1 verified / Tier 2 experimental
+  / Tier 3 generic MCP) documented in `docs/integrations.md`.
+- CI: the ARM64 leg now uses the supported native `ubuntu-24.04-arm`
+  runner (the `ubuntu-24-arm` label used briefly after 0.1.0a6 never
+  started) and asserts `RUNNER_ARCH=ARM64` / `aarch64` before installing.
 
 ## [0.1.0a6] — 2026-12-13
 

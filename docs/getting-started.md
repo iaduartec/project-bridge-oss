@@ -76,6 +76,39 @@ bridge doctor
 manual review. It never rewrites `.agents/config/bridge.json` identity
 or the SQLite ledger, and no schema migration destroys existing data.
 
+Security note for upgrades from before 0.1.0a7: databases created by
+older versions may be world-readable (mode 0644 on POSIX). Upgrading to
+0.1.0a7 tightens the ledger, its WAL/SHM sidecars, migration backups and
+new exports/backups to owner-only (0600; state directory 0700) the next
+time any Bridge command opens the project — no manual step required.
+If you cannot upgrade immediately, `chmod 600
+.agents/state/project-bridge.sqlite*` achieves the same locally. This
+is a hardening fix; no exposure incident is known. On Windows,
+permissions follow the user-profile ACLs instead (no POSIX modes).
+
+## Transferring state between machines
+
+Three different operations, do not confuse them:
+
+- `bridge export` — informational, bounded JSON snapshot (50 entries per
+  category). Not restorable; use it for reports and audits.
+- `bridge backup --out <file>` — **restorable** snapshot: the full SQLite
+  ledger plus a manifest (project id, schema, bridge version, SHA-256).
+  Owner-only on POSIX; treat it like the state it contains.
+- Live sync between machines — **none**. There is no daemon, central
+  database or automatic replication, by design.
+
+To move coordination state to a clone on another machine (WSL, Oracle,
+Windows): clone the repo (committed `.agents/config/bridge.json` carries
+the same `project.id` everywhere), run the same Bridge version's
+`bridge init` for your agents there, stop Bridge clients, then
+`bridge restore <backup.zip>`. Restore validates the manifest, project
+id and checksum, integrity-checks the database, and refuses to overwrite
+a non-empty ledger unless you pass `--force`. Restoring the same backup
+twice yields the same state (idempotent). Older-schema backups migrate
+through the normal path on next open; backups from a newer schema than
+the installed Bridge are refused.
+
 ## Offline kit from a source copy
 
 Bring the complete source tree to the machine first. Use Bash, sh, Git
