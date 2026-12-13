@@ -153,6 +153,17 @@ class DoctorTest(unittest.TestCase):
             self.assertEqual(captured['mcp']['environment']['PYTHONPATH'],
                              json.loads((root / '.agents/config/local.json').read_text())['pythonpath'])
 
+    def test_hook_syntax_check_is_skipped_without_sh(self):
+        # Native Windows has no POSIX sh: shape-valid handlers must not fail
+        # configuration merely because `sh -n` cannot run there.
+        handlers = [{'type': 'command', 'command': 'bridge context'}]
+        with patch.object(doctor.shutil, 'which', return_value=None):
+            self.assertTrue(doctor.command_handlers_valid(handlers))
+            self.assertTrue(doctor.codex_event_valid([{'matcher': 'startup', 'hooks': handlers}]))
+        with patch.object(doctor.shutil, 'which', return_value='/bin/sh'):
+            self.assertTrue(doctor.command_handlers_valid(handlers))
+            self.assertFalse(doctor.command_handlers_valid([{'type': 'command', 'command': 'if ('}]))
+
     def test_codex_invalid_matcher_or_session_end_fails_configuration(self):
         hooks_path = self.root / '.codex/hooks.json'
         original = hooks_path.read_text()
