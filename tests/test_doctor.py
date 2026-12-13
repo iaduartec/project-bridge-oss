@@ -127,6 +127,7 @@ class DoctorTest(unittest.TestCase):
             ('cli_stop', True), ('idle', False),
         ]), 'UNVERIFIED')
 
+    @unittest.skipIf(sys.platform == 'win32', 'kit-mode MCP probe uses POSIX sh -c; unsupported on native Windows')
     def test_broken_mcp_command_is_fail_without_certifying_client(self):
         mcp = {'command': ['python3', '/does-not-exist/bridge.py']}
         self.assertFalse(doctor.probe_mcp(self.root, 'agy', mcp))

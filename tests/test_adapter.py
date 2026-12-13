@@ -48,6 +48,7 @@ from project_bridge import installer  # noqa: E402
 
 class AdapterTest(unittest.TestCase):
     def setUp(self):
+        os.environ["PROJECT_BRIDGE_PYTHON"] = sys.executable
         self.temp = tempfile.TemporaryDirectory(prefix='pb-adapter-')
         self.root = Path(self.temp.name) / 'workspace'
         self.root.mkdir(parents=True)
@@ -88,7 +89,7 @@ class AdapterTest(unittest.TestCase):
         other = Path(self.temp.name) / 'other'
         other.mkdir()
         env = dict(os.environ, PROJECT_BRIDGE_ROOT=str(other))
-        command = ['python3', str(self.root / '.agents/project-bridge/adapter.py'), 'codex', 'stop']
+        command = [sys.executable, str(self.root / '.agents/project-bridge/adapter.py'), 'codex', 'stop']
         result = subprocess.run(command, input='{"session_id":"session-A"}', text=True, capture_output=True, env=env, timeout=15)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), {})
@@ -114,7 +115,7 @@ cleanup();
 
     def test_probe_run_leaves_no_receipt(self):
         env = dict(os.environ, PROJECT_BRIDGE_PROBE='1')
-        result = subprocess.run(['python3', str(self.root / '.agents/project-bridge/adapter.py'), 'codex', 'stop'],
+        result = subprocess.run([sys.executable, str(self.root / '.agents/project-bridge/adapter.py'), 'codex', 'stop'],
                                 input='{"session_id":"probe-session"}', text=True, capture_output=True, env=env, timeout=15)
         self.assertEqual(result.returncode, 0, result.stderr)
         with closing(sqlite3.connect(self.root / '.agents/state/project-bridge.sqlite')) as conn, conn:

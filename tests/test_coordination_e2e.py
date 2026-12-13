@@ -244,6 +244,9 @@ def _run_hook(command: str, stdin: str = "{}") -> subprocess.CompletedProcess:
 
 def test_client_hook_adapters() -> None:
     print("E2E 5: real hook adapters wired in client configs")
+    if sys.platform == "win32":
+        print("  SKIP  hook adapters require POSIX sh (kit templates); skipped on Windows")
+        return
     _stage_repo()
     # AGY CLI workspace hooks (.agents/hooks.json: loaded by the CLI, verified in its log).
     agy_hooks = json.loads((REPO / ".agents/hooks.json").read_text())

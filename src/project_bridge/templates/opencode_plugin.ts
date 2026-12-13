@@ -93,11 +93,12 @@ async function resolveRoot(base: string): Promise<string> {
 }
 
 function adapterArgs(root: string, component: string): { cmd: string; args: string[] } {
+  const py = process.env.PROJECT_BRIDGE_PYTHON || "python3"
   const override = process.env.PROJECT_BRIDGE_ADAPTER
-  if (override) return { cmd: "python3", args: override.split(" ").filter(Boolean).concat([AGENT, component]) }
+  if (override) return { cmd: py, args: override.split(" ").filter(Boolean).concat([AGENT, component]) }
   const script = `${root}/${REL_ADAPTER}`
-  if (existsSync(script)) return { cmd: "python3", args: [script, AGENT, component] }
-  return { cmd: "python3", args: ["-m", "project_bridge.adapter", AGENT, component] }
+  if (existsSync(script)) return { cmd: py, args: [script, AGENT, component] }
+  return { cmd: py, args: ["-m", "project_bridge.adapter", AGENT, component] }
 }
 
 const projectBridge: PluginDefinition = {
