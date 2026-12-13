@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "project-bridge"
+version = "0.1.0a1"
+description = "Shared context, task coordination and handoffs for multiple AI coding agents. One project. Multiple agents. Shared context."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Project Bridge contributors" }]
+keywords = [
+    "ai-coding-agents",
+    "multi-agent",
+    "mcp",
+    "codex",
+    "opencode",
+    "claude-code",
+    "agent-coordination",
+    "developer-tools",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = []
+
+[project.scripts]
+bridge = "project_bridge.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/iaduartec/project-bridge-oss"
+Repository = "https://github.com/iaduartec/project-bridge-oss"
+Issues = "https://github.com/iaduartec/project-bridge-oss/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+project_bridge = ["templates/**"]

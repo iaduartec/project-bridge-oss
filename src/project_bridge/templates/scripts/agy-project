@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Transparent AGY launcher: selects the configured project with AGY's
+# supported --project flag, then preserves all caller arguments.
+#
+#   agy-project [args...]            # `agy --project <name> ...`
+#   agy-project --no-bind [args...]  # legacy spelling; no binding is performed
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib.sh
+source "$SCRIPT_DIR/lib.sh"
+ROOT="$(bridge_root)"
+cd "$ROOT"
+export PROJECT_BRIDGE_ROOT="$ROOT" PWD="$ROOT"
+BRIDGE_PY="$ROOT/.agents/project-bridge/bridge.py"
+
+if ! command -v agy >/dev/null 2>&1; then
+  echo "agy-project: 'agy' not found on PATH" >&2
+  exit 127
+fi
+
+ARGS=()
+for a in "$@"; do
+  if [[ "$a" == "--no-bind" ]]; then
+    continue
+  else
+    ARGS+=("$a")
+  fi
+done
+
+NAME="$(python3 "$BRIDGE_PY" agy-project-name)"
+exec agy --project "$NAME" ${ARGS[@]+"${ARGS[@]}"}

@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""OSS-package tests: agent registry, schema v4, installer round-trip, export.
+
+Run: python3 -m unittest tests.test_package  (package installed or src on path)
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+from project_bridge import bridge, installer  # noqa: E402
+
+
+def _git_repo() -> Path:
+    td = Path(tempfile.mkdtemp(prefix="pb-pkg-"))
+    subprocess.check_call(["git", "init", "-q"], cwd=td)
+    subprocess.check_call(["git", "config", "user.email", "t@example.com"], cwd=td)
+    subprocess.check_call(["git", "config", "user.name", "T"], cwd=td)
+    (td / "README.md").write_text("x\n")
+    subprocess.check_call(["git", "add", "README.md"], cwd=td)
+    subprocess.check_call(["git", "commit", "-q", "-m", "init"], cwd=td)
+    return td
+
+
+class RegistryTest(unittest.TestCase):
+    def setUp(self):
+        self.root = _git_repo()
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def test_registry_states_are_evidence_based(self):
+        registry = {a["agent"]: a for a in bridge.agent_registry(self.root)["agents"]}
+        self.assertEqual(registry["codex"]["state"], "available")
+        self.assertTrue(registry["claude-code"]["known"])
+        bridge.claim_task(self.root, "t1", agent="codex", session_id="s1")
+        bridge.record_change(self.root, agent="agy", summary="did thing")
+        registry = {a["agent"]: a for a in bridge.agent_registry(self.root)["agents"]}
+        self.assertEqual(registry["codex"]["state"], "active")
+        self.assertEqual(registry["agy"]["state"], "seen")
+
+    def test_custom_agent_slug_handoff_and_unknown_rejected(self):
+        created = bridge.request_handoff(
+            self.root, "my-agent", "implement", "x", "X", "please",
+            from_agent="codex")
+        self.assertTrue(created["ok"], created)
+        accepted = bridge.accept_handoff(
+            self.root, created["handoff"]["id"], agent="my-agent")
+        self.assertTrue(accepted["ok"], accepted)
+        bad = bridge.request_handoff(
+            self.root, "unknown", "implement", "x", "X", "please",
+            from_agent="codex")
+        self.assertFalse(bad["ok"])
+
+    def test_export_is_bounded_and_versioned(self):
+        bridge.record_change(self.root, agent="codex", summary="work")
+        data = bridge.export_project(self.root)
+        self.assertEqual(data["export_format"], "project-bridge-export/1")
+        self.assertEqual(data["schema_version"], bridge.SCHEMA_VERSION)
+        json.dumps(data)  # serialisable
+
+
+class SchemaV4Test(unittest.TestCase):
+    def setUp(self):
+        self.root = _git_repo()
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def test_v3_database_with_agent_checks_migrates_and_preserves_rows(self):
+        # Build a schema-v3 style DB by hand (agent CHECK constraints present).
+        db_dir = self.root / ".agents" / "state"
+        db_dir.mkdir(parents=True)
+        db_path = db_dir / "project-bridge.sqlite"
+        conn = sqlite3.connect(str(db_path))
+        conn.executescript(
+            """
+            CREATE TABLE schema_version (version INTEGER NOT NULL);
+            INSERT INTO schema_version VALUES (3);
+            CREATE TABLE handoffs (
+              id TEXT PRIMARY KEY, from_agent TEXT NOT NULL, to_agent TEXT NOT NULL,
+              type TEXT NOT NULL, task TEXT NOT NULL, title TEXT NOT NULL,
+              summary TEXT NOT NULL, scope TEXT NOT NULL, priority TEXT NOT NULL,
+              source_branch TEXT NOT NULL, source_head TEXT NOT NULL,
+              base_commit TEXT, status TEXT NOT NULL, created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL, acknowledged_at TEXT,
+              event_id TEXT, session_id TEXT, project_id TEXT,
+              CHECK (status IN ('pending','accepted','in_progress','completed','declined','cancelled')),
+              CHECK (type IN ('review','implement','investigate','test','second_opinion')),
+              CHECK (from_agent IN ('codex','opencode','agy')),
+              CHECK (to_agent IN ('codex','opencode','agy')));
+            CREATE TABLE handoff_results (
+              id INTEGER PRIMARY KEY AUTOINCREMENT, handoff_id TEXT NOT NULL UNIQUE,
+              completed_by TEXT NOT NULL, summary TEXT NOT NULL, outcome TEXT NOT NULL,
+              findings TEXT NOT NULL, tests TEXT NOT NULL, recommended_action TEXT NOT NULL,
+              created_at TEXT NOT NULL,
+              FOREIGN KEY (handoff_id) REFERENCES handoffs(id) ON DELETE CASCADE,
+              CHECK (completed_by IN ('codex','opencode','agy')));
+            CREATE TABLE handoff_sequence (next_id INTEGER NOT NULL);
+            INSERT INTO handoff_sequence VALUES (2);
+            INSERT INTO handoffs VALUES ('H-000001','codex','agy','review','t','T','S','[]',
+              'normal','main','abc',NULL,'pending','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z',
+              NULL,'ev1','sess','proj');
+            """
+        )
+        conn.commit()
+        conn.close()
+
+        self.assertEqual(bridge.db_schema_version(self.root), 4)
+        preserved = bridge.get_handoffs(self.root, handoff_id="H-000001", agent="agy")
+        self.assertTrue(preserved["ok"], preserved)
+        self.assertEqual(preserved["handoffs"][0]["summary"], "S")
+
+        created = bridge.request_handoff(
+            self.root, "gemini-cli", "test", "t2", "T2", "verify",
+            from_agent="codex")
+        self.assertTrue(created["ok"], created)
+
+
+class InstallerTest(unittest.TestCase):
+    def setUp(self):
+        self.root = _git_repo()
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def test_init_dry_run_writes_nothing(self):
+        result = installer.init_project(self.root, agents=["claude-code"], dry_run=True)
+        self.assertTrue(result["ok"], result)
+        self.assertFalse((self.root / ".mcp.json").exists())
+        self.assertFalse((self.root / ".agents" / "config" / "bridge.json").exists())
+
+    def test_init_then_uninstall_agent_roundtrip(self):
+        result = installer.init_project(
+            self.root, agents=["codex", "claude-code"], kit=True)
+        self.assertTrue(result["ok"], result)
+        self.assertTrue((self.root / ".mcp.json").is_file())
+        self.assertTrue((self.root / ".codex" / "config.toml").is_file())
+        before = (self.root / ".agents" / "config" / "bridge.json").read_text()
+
+        removed = installer.uninstall_project(self.root, agent="claude-code")
+        self.assertTrue(removed["ok"], removed)
+        mcp = json.loads((self.root / ".mcp.json").read_text(encoding="utf-8"))
+        self.assertNotIn("project-bridge", mcp.get("mcpServers", {}))
+        cfg = json.loads((self.root / ".agents" / "config" / "bridge.json").read_text(encoding="utf-8"))
+        self.assertFalse(cfg["agents"]["claude-code"]["enabled"])
+        self.assertIn("id", cfg["project"])  # identity preserved
+        json.loads(before)  # sanity: original config parsed too
+
+    def test_init_refuses_non_git_target(self):
+        plain = Path(tempfile.mkdtemp(prefix="pb-nogit-"))
+        try:
+            result = installer.init_project(plain)
+            self.assertFalse(result["ok"])
+        finally:
+            shutil.rmtree(plain, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

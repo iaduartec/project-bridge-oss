@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "If you use Project Bridge, please cite it as below."
+title: "Project Bridge"
+abstract: "Local-first coordination, shared context and structured handoffs for multiple AI coding agents sharing one repository. Git remains authoritative for code."
+authors:
+  - name: "Project Bridge contributors"
+repository-code: "https://github.com/iaduartec/project-bridge-oss"
+url: "https://github.com/iaduartec/project-bridge-oss"
+license: MIT
+version: 0.1.0a1
+date-released: 2026-12-13

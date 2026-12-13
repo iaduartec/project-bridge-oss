@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Bind both cwd and PWD: OpenCode 2 location selection observes the environment.
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/lib.sh"
+ROOT="$(bridge_root)"
+cd "$ROOT"
+export PROJECT_BRIDGE_ROOT="$ROOT" PWD="$ROOT"
+# The private server can exit before a volatile idle subscription completes.
+# CLI process completion is an explicit synchronous alternative, not an idle event.
+result=0
+opencode "$@" || result=$?
+if [[ "${1:-}" == "run" ]]; then
+  python3 "$ROOT/.agents/project-bridge/adapter.py" opencode cli_stop </dev/null || exit 1
+fi
+exit "$result"
