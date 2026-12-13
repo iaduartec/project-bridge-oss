@@ -314,6 +314,13 @@ def connect(root: Path) -> sqlite3.Connection:
                         with sqlite3.connect(str(backup_path)) as backup:
                             conn.backup(backup)
             _migrate(conn)
+            if os.name == "posix":
+                # The ledger can contain coordination summaries; keep it
+                # owner-only on POSIX systems (single-user local tool).
+                try:
+                    path.chmod(0o600)
+                except OSError:
+                    pass
             return conn
         except sqlite3.OperationalError as exc:
             conn.close()
