@@ -168,6 +168,12 @@ def _main_doctor(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Status/JSON output is UTF-8 by contract; on cp1252 consoles (Windows)
+    # printing arrows/accented text would otherwise raise UnicodeEncodeError.
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001 - stream may be replaced by embedders
+        pass
     raw = list(sys.argv[1:] if argv is None else argv)
     # Legacy single-word delegation (hooks/scripts compatibility).
     if raw and raw[0] in LEGACY_COMMANDS:

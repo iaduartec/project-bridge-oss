@@ -76,7 +76,10 @@ class DoctorTest(unittest.TestCase):
             rc, out = doctor.run(self.root, [sys.executable, '-c',
                                            'import os,json; print(json.dumps([os.getcwd(),os.environ.get("PWD")]))'])
         self.assertEqual(rc, 0)
-        self.assertEqual(json.loads(out), [str(self.root), str(self.root)])
+        got = json.loads(out)
+        # Physical cwd resolves symlinks (e.g. macOS /var -> /private/var).
+        self.assertEqual([str(Path(got[0]).resolve()), str(Path(got[1]).resolve())],
+                         [str(self.root.resolve()), str(self.root.resolve())])
 
     def test_receipt_expires_after_adapter_change(self):
         bridge.observe_adapter(self.root, 'codex', 'stop', session_id='test-simulated')

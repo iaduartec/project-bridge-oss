@@ -30,6 +30,8 @@ jobs:
       - name: Install (editable, no runtime deps)
         run: python -m pip install -e .
       - name: Unit suites
+        env:
+          PYTHONUTF8: "1"
         run: |
           python tests/test_bridge.py
           python -m unittest tests.test_protocol tests.test_doctor tests.test_adapter tests.test_package

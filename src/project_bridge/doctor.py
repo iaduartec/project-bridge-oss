@@ -55,6 +55,7 @@ def run(root, argv, timeout=15):
 
 def probe_mcp(root, agent, mcp):
     """Backend check, explicitly labelled; never certifies client execution."""
+    root = Path(root).resolve()
     command = mcp.get('command')
     if isinstance(command, str):
         command = [command] + mcp.get('args', [])
@@ -96,6 +97,7 @@ def probe_mcp(root, agent, mcp):
 
 
 def check(root, live=True):
+    root = Path(root).resolve()
     checks = []
 
     def add(status, component, detail):

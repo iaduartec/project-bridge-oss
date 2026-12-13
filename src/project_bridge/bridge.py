@@ -1931,6 +1931,10 @@ def compact_status_text(root: Path) -> str:
 
 
 def _cli(argv: list[str]) -> int:
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001 - stream may be replaced by embedders
+        pass
     root = repo_root()
     cmd = argv[1] if len(argv) > 1 else "status"
     if cmd == "call":
