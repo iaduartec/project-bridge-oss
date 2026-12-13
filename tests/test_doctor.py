@@ -108,6 +108,108 @@ class DoctorTest(unittest.TestCase):
             checks = doctor.check(self.root, live=True)
             self.assertEqual(next(c['status'] for c in checks if c['component'] == 'opencode.closure.operation'), 'PASS')
 
+    def test_mixed_plugin_and_mcp_versions_are_not_credited_together(self):
+        # Plugin/idle and MCP receipts minted by different Bridge versions
+        # must never combine into one certified OpenCode integration.
+        version = bridge.client_runtime_version('opencode')
+        current = bridge.bridge_version()
+        bridge.observe_adapter(self.root, 'opencode', 'mcp', session_id='real-session',
+                               detail={'client_name': 'opencode'}, loaded_bridge_version=current)
+        bridge.observe_adapter(self.root, 'opencode', 'idle', session_id='real-session',
+                               loaded_bridge_version='0.0.0-old')
+        with patch.object(doctor, 'run', return_value=(0, version)), patch.object(doctor, 'probe_mcp', return_value=True):
+            checks = doctor.check(self.root, live=True)
+            self.assertEqual(next(c['status'] for c in checks if c['component'] == 'opencode.mcp.operation'), 'PASS')
+            self.assertEqual(next(c['status'] for c in checks if c['component'] == 'opencode.closure.operation'), 'UNVERIFIED')
+            self.assertNotEqual(next(c['status'] for c in checks if c['component'] == 'opencode.configuration'), 'PASS')
+            # Reverse skew: fresh idle, stale MCP.
+            bridge.observe_adapter(self.root, 'opencode', 'idle', session_id='real-session',
+                                   loaded_bridge_version=current)
+            bridge.observe_adapter(self.root, 'opencode', 'mcp', session_id='real-session',
+                                   detail={'client_name': 'opencode'}, loaded_bridge_version='0.0.0-old')
+            checks = doctor.check(self.root, live=True)
+            self.assertEqual(next(c['status'] for c in checks if c['component'] == 'opencode.closure.operation'), 'PASS')
+            self.assertEqual(next(c['status'] for c in checks if c['component'] == 'opencode.mcp.operation'), 'UNVERIFIED')
+            self.assertNotEqual(next(c['status'] for c in checks if c['component'] == 'opencode.configuration'), 'PASS')
+
+    def test_doctor_probes_local_opencode_override_not_shared_entry(self):
+        with tempfile.TemporaryDirectory(prefix='pb-doctor-pkg-') as temp:
+            root = Path(temp)
+            doctor.run(root, ['git', 'init', '-q'])
+            result = installer.init_project(root, agents=['opencode'], kit=False)
+            assert result['ok'], result
+            captured = {}
+
+            def runtime(_root, argv, timeout=15):
+                return (0, 'opencode v2.5.1') if argv[-1:] == ['--version'] else (1, '')
+
+            def probe(_root, _agent, mcp):
+                captured['mcp'] = mcp
+                return True
+
+            with patch.object(doctor, 'run', side_effect=runtime), patch.object(doctor, 'probe_mcp', side_effect=probe):
+                doctor.check(root, live=True)
+            self.assertEqual(captured['mcp']['command'], [sys.executable, '-m', 'project_bridge.cli', 'mcp'])
+            self.assertEqual(captured['mcp']['environment']['PYTHONPATH'],
+                             json.loads((root / '.agents/config/local.json').read_text())['pythonpath'])
+
+    def test_codex_invalid_matcher_or_session_end_fails_configuration(self):
+        hooks_path = self.root / '.codex/hooks.json'
+        original = hooks_path.read_text()
+        hooks = json.loads(original)
+        hooks['hooks']['SessionStart'][0]['matcher'] = '(['
+        hooks_path.write_text(json.dumps(hooks))
+        checks = doctor.check(self.root, live=False)
+        self.assertEqual(next(c['status'] for c in checks if c['component'] == 'codex.configuration'), 'FAIL')
+        hooks = json.loads(original)
+        hooks['hooks']['SessionEnd'][0]['hooks'][0]['command'] = ''
+        hooks_path.write_text(json.dumps(hooks))
+        checks = doctor.check(self.root, live=False)
+        self.assertEqual(next(c['status'] for c in checks if c['component'] == 'codex.configuration'), 'FAIL')
+
+    @unittest.skipIf(sys.platform == 'win32', 'PATH-divergence harness assumes a POSIX layout')
+    def test_install_consistency_warns_when_path_bridge_is_another_version(self):
+        with tempfile.TemporaryDirectory(prefix='pb-doctor-consistency-') as temp:
+            root = Path(temp)
+            doctor.run(root, ['git', 'init', '-q'])
+            result = installer.init_project(root, agents=['codex'], kit=False)
+            assert result['ok'], result
+            fake_bin = root / 'fake-bin'
+            fake_bin.mkdir()
+            fake = fake_bin / 'bridge'
+            fake.write_text(f'#!{sys.executable}\n'
+                            'print("Project Bridge 0.0.0-old (schema 4)")\n')
+            fake.chmod(0o755)
+
+            def runtime(_root, argv, timeout=15):
+                if argv[-1:] == ['version']:
+                    return 0, 'Project Bridge 0.0.0-old (schema 4)'
+                if argv[-1:] == ['--version']:
+                    return 0, 'test-version'
+                return 1, ''
+
+            env = {'PATH': os.pathsep.join([str(fake_bin), *os.defpath.split(os.pathsep)])}
+            with patch.dict(os.environ, env), \
+                    patch.object(doctor, 'run', side_effect=runtime), \
+                    patch.object(doctor, 'probe_mcp', return_value=True):
+                checks = doctor.check(root, live=True)
+            warning = next(c for c in checks if c['component'] == 'codex.install-consistency')
+            self.assertEqual(warning['status'], 'WARN')
+            self.assertIn('0.0.0-old', warning['detail'])
+            self.assertIn(bridge.bridge_version(), warning['detail'])
+
+    @unittest.skipIf(sys.platform == 'win32', 'copied-interpreter harness assumes a POSIX layout')
+    def test_mcp_probe_accepts_interpreter_path_with_spaces_and_unicode(self):
+        spaced = Path(self.temp.name) / 'tool env á'
+        spaced.mkdir()
+        python = spaced / 'python'
+        shutil.copy2(Path(sys.executable).resolve(), python)
+        python.chmod(0o755)
+        src = str(Path(__file__).resolve().parent.parent / 'src')
+        mcp = {'command': [str(python), '-m', 'project_bridge.cli', 'mcp'],
+               'env': {'PROJECT_BRIDGE_AGENT': 'codex', 'PYTHONPATH': src}}
+        self.assertTrue(doctor.probe_mcp(self.root, 'codex', mcp))
+
     def closure_status_with_equal_timestamps(self, receipts):
         # Simulated receipts reproduce a real WSL idle/CLI timestamp collision.
         version = bridge.client_runtime_version('opencode')

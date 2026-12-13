@@ -5,6 +5,8 @@ import datetime
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -39,8 +41,52 @@ def command_handlers_valid(handlers):
 
 
 def codex_event_valid(groups):
-    return (isinstance(groups, list) and bool(groups)
-            and all(isinstance(g, dict) and command_handlers_valid(g.get('hooks')) for g in groups))
+    if not (isinstance(groups, list) and bool(groups)):
+        return False
+    for group in groups:
+        if not isinstance(group, dict):
+            return False
+        matcher = group.get('matcher')
+        if matcher is not None:
+            if not isinstance(matcher, str):
+                return False
+            try:
+                re.compile(matcher)
+            except re.error:
+                return False
+        if not command_handlers_valid(group.get('hooks')):
+            return False
+    return True
+
+
+def install_consistency_warning(root, mcp):
+    """Flag a bare-name MCP command whose PATH resolution is a different
+    Bridge installation than the selected one (receipts still binding the
+    version are the hard gate; this explains the divergence early)."""
+    command = mcp.get('command') if isinstance(mcp, dict) else None
+    if isinstance(command, list):
+        if not command:
+            return None
+        exe = command[0]
+    elif isinstance(command, str):
+        exe = command
+    else:
+        return None
+    if not isinstance(exe, str) or '/' in exe or '\\' in exe:
+        return None  # absolute/pinned commands are version-bound by receipts
+    resolved = shutil.which(exe)
+    if not resolved:
+        return None
+    _rc, out = run(root, [resolved, 'version'])
+    match = re.search(r'Project Bridge (\S+)', out or '')
+    if not match:
+        return None
+    found, selected = match.group(1), bridge.bridge_version()
+    if found == selected:
+        return None
+    return (f'PATH resolves {exe} ({resolved}) as Project Bridge {found}, but this doctor is '
+            f'{selected}; align PATH or re-run bridge init with the intended installation so '
+            'MCP, hooks/plugins and receipts share one Bridge version')
 
 
 def run(root, argv, timeout=15):
@@ -147,9 +193,22 @@ def check(root, live=True):
                 data = tomllib.loads((root / '.codex/config.toml').read_text())
                 mcp = data['mcp_servers']['project-bridge']
                 hooks = json.loads((root / '.codex/hooks.json').read_text())['hooks']
-                valid = mcp.get('enabled', True) and all(codex_event_valid(hooks.get(e)) for e in ('SessionStart', 'Stop'))
+                valid = (mcp.get('enabled', True)
+                         and all(codex_event_valid(hooks.get(e)) for e in ('SessionStart', 'Stop'))
+                         and ('SessionEnd' not in hooks or codex_event_valid(hooks.get('SessionEnd'))))
             elif agent == 'opencode':
                 mcp = json.loads((root / 'opencode.json').read_text())['mcp']['servers']['project-bridge']
+                # OpenCode precedence: a same-named server in the local
+                # .opencode/opencode.json (gitignored, package mode) replaces
+                # the shared entry entirely. Probe what OpenCode would run.
+                local_path = root / '.opencode/opencode.json'
+                if local_path.is_file():
+                    local = json.loads(local_path.read_text())
+                    local_mcp = local.get('mcp') if isinstance(local, dict) else None
+                    local_servers = local_mcp.get('servers') if isinstance(local_mcp, dict) else None
+                    entry = local_servers.get('project-bridge') if isinstance(local_servers, dict) else None
+                    if entry is not None:
+                        mcp = entry
                 valid = mcp.get('enabled', True) and (root / '.opencode/plugins/project-bridge.ts').is_file()
             elif agent == 'claude-code':
                 mcp = json.loads((root / '.mcp.json').read_text())['mcpServers']['project-bridge']
@@ -175,6 +234,9 @@ def check(root, live=True):
             healthy = probe_mcp(root, agent, mcp)
             add('PASS' if healthy else 'FAIL', f'{agent}.mcp.backend',
                 'configured command: initialize/list/project_status (backend probe, not client)' if healthy else 'configured command cannot operate against this project')
+            divergence = install_consistency_warning(root, mcp)
+            if divergence:
+                add('WARN', f'{agent}.install-consistency', divergence)
         if live and not version_rc:
             if agent == 'codex':
                 rc, out = run(root, ['codex', 'mcp', 'get', 'project-bridge', '--json'])

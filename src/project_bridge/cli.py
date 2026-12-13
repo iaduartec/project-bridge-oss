@@ -181,6 +181,21 @@ def main(argv: list[str] | None = None) -> int:
     # Legacy single-word delegation (hooks/scripts compatibility).
     if raw and raw[0] in LEGACY_COMMANDS:
         return bridge._cli(["bridge", *raw])
+    if raw and raw[0] == "adapter":
+        # Internal lifecycle dispatch used by the Codex hooks launcher
+        # fallback (PATH `bridge` when no local pin exists). Same contract
+        # as `python3 -m project_bridge.adapter`: receipts, no payloads out.
+        from . import adapter
+        old_argv = sys.argv
+        sys.argv = ["bridge-adapter", *raw[1:]]
+        try:
+            adapter.main()
+        except Exception as exc:  # noqa: BLE001 - mirror adapter's __main__ guard
+            print(f"project-bridge adapter failed ({type(exc).__name__}); run bridge doctor", file=sys.stderr)
+            return 1
+        finally:
+            sys.argv = old_argv
+        return 0
     if raw and raw[0] == "status" and "--json" not in raw and "-h" not in raw and "--help" not in raw:
         # Text status remains the historical default; --json handled below.
         pass  # fall through to argparse for path/agent support

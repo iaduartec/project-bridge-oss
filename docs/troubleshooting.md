@@ -8,6 +8,22 @@ live probes. Redact paths, identifiers and sensitive output before sharing.
 Check your tool manager's executable directory on PATH or follow the
 [offline source instructions](getting-started.md#offline-kit-from-a-source-copy).
 
+## Codex: hooks do not run / `install-consistency` WARN
+
+Untrusted hooks are skipped silently in non-interactive runs: review and
+trust them once via `/hooks` in an interactive Codex session. Changed
+hook definitions (e.g. after upgrading Bridge and re-running
+`bridge init --agents codex`) need re-review — that prompt is Codex's
+trust model working as designed; Bridge never pre-approves hooks.
+
+`codex.install-consistency` WARN means the bare `bridge` command resolves
+on PATH to a different Project Bridge version than the doctor you ran.
+Receipts still bind each operation to the version that actually ran, so
+doctor will not credit a mixed-version integration: align PATH with the
+installation that ran `bridge init` (hooks resolve that installation via
+`.agents/config/local.json`; the MCP command remains the native `bridge`
+executable), or re-run init with the intended installation.
+
 ## Codex: `codex.discovery FAIL` / MCP server not found
 
 Codex ignores project `.codex/config.toml` until the project is trusted.
@@ -26,6 +42,20 @@ not) approve itself from repo-committed files.
 Trust the folder via Gemini CLI's trust flow, then re-check
 `gemini mcp list`. Note Gemini CLI's transition to Antigravity CLI —
 `--agents agy` is the forward path for new setups.
+
+## OpenCode (package mode): plugin `ModuleNotFoundError` / MCP cannot connect
+
+With uv/pipx-isolated installs, OpenCode's service PATH may resolve a
+different `bridge` (or none) and its `python3` cannot import
+`project_bridge`. Re-run `bridge init --agents opencode` with the Bridge
+installation you intend to use; this refreshes the gitignored
+`.agents/config/local.json` and `.opencode/opencode.json` pinning that
+interpreter for both plugin and MCP (see
+[per-machine resolution](integrations.md#per-machine-resolution-package-mode)).
+Check with `"$python" -c "import project_bridge.adapter"` using the
+`python_executable` recorded in `.agents/config/local.json`. The
+`PROJECT_BRIDGE_PYTHON` / `PROJECT_BRIDGE_ADAPTER` environment overrides
+still take precedence when set.
 
 ## OpenCode: `mcp.loaded` / `plugin.loaded FAIL`
 

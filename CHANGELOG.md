@@ -7,6 +7,52 @@ minor may break).
 
 ## [Unreleased]
 
+## [0.1.0a6] — 2026-12-13
+
+### Fixed
+- OpenCode package-mode integration now resolves one chosen Bridge
+  installation coherently for both MCP and the plugin, even when the
+  OpenCode service PATH differs from the terminal's and the system
+  `python3` cannot import `project_bridge` (uv/pipx-isolated installs
+  previously failed with `ModuleNotFoundError`, and MCP could load a
+  different `bridge` from the service PATH). `bridge init` /
+  `bridge integrate opencode` record the running interpreter and package
+  path in gitignored `.agents/config/local.json` and a same-named
+  `.opencode/opencode.json` MCP override; the shared, versioned
+  `opencode.json` entry stays `["bridge", "mcp"]` and unchanged. If the
+  local files are missing (fresh clone), plugin and MCP fall back to the
+  previous PATH behaviour; re-running init refreshes the pin after
+  reinstalling or moving Bridge. Kit mode is unchanged and now drops a
+  stale package-mode local override when switching modes.
+- `bridge doctor` probes the effective OpenCode command (local override
+  when present) and OpenCode receipt hashes now include the local
+  resolution files, so receipts minted under a previous installation are
+  not credited after re-pinning. Plugin and MCP receipts with different
+  Bridge versions are never combined into one verified integration.
+
+### Changed
+- Re-running init updates a pristine previously shipped OpenCode plugin
+  template automatically; locally edited plugins still conflict for
+  manual review. Existing projects: upgrade Bridge, then re-run
+  `bridge init --agents opencode` (see `docs/integrations.md`).
+- Codex hooks now route through the lifecycle adapter (via a committed
+  stdlib launcher and the same per-machine local resolution) and mint
+  `start`/`stop` receipts; previously `bridge context`/`bridge
+  auto-record` recorded changes but credited no hook operation. The
+  SessionStart matcher also covers `compact`/`fork`, and a synchronous
+  SessionEnd snapshot closes the gap left when an async Stop hook is
+  cancelled at session end. Hook definitions changed, so Codex requires
+  re-review in `/hooks` after upgrading; pristine previous hooks update
+  automatically on re-init. A hidden `bridge adapter` dispatch backs the
+  launcher's PATH fallback.
+- `bridge doctor` warns (`<agent>.install-consistency`) when a bare-name
+  MCP command resolves on PATH to a different Bridge version than the
+  selected one, and validates Codex hook matchers (and SessionEnd when
+  present) as part of configuration validity.
+- Added a `project-bridge-oss` console-script alias so the MCP Registry's
+  reconstructed `uvx project-bridge-oss` command runs this package, plus
+  an OIDC workflow publishing `io.github.iaduartec/project-bridge`.
+
 ## [0.1.0a5] — 2026-12-13
 
 ### Security and compatibility

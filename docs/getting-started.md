@@ -33,6 +33,42 @@ managed files. It does not disable previously enabled clients. Inspect
 Existing files may have copies in `.agent-coordination-backup-*/` with
 a manifest and rollback instructions. Keep these private.
 
+OpenCode package mode also writes two gitignored per-machine files
+(`.opencode/opencode.json` and `.agents/config/local.json`) pinning the
+Bridge installation that ran init — see
+[per-machine resolution](integrations.md#per-machine-resolution-package-mode).
+Re-run `bridge init --agents opencode` after reinstalling or moving
+Bridge, and on each new machine that clones the project, to refresh them.
+Upgrading an existing project: upgrade Bridge, then re-run init; a
+pristine plugin template updates automatically, an edited one is left as
+a reported conflict for review. For Codex, also re-run
+`bridge init --agents codex` so hooks use the lifecycle adapter, then
+re-review the changed hooks in Codex's `/hooks` (trust is bound to the
+exact hook definition). Your tasks, handoffs, config and SQLite ledger
+are preserved across upgrades; re-init only refreshes managed files.
+
+Bridge releases are prereleases (0.1.0aN): pass the prerelease flag to
+your installer, exactly as for the initial install:
+
+```bash
+uv tool upgrade --prerelease allow project-bridge-oss   # uv
+pipx upgrade project-bridge-oss --pip-args="--pre"      # pipx
+pip install --pre --upgrade project-bridge-oss          # pip
+```
+
+Then refresh the managed integrations and check the result:
+
+```bash
+bridge init --agents opencode,codex
+bridge doctor
+```
+
+`bridge init` is idempotent: it backs up changed files to
+`.agent-coordination-backup-*/`, updates pristine managed templates
+(OpenCode plugin, Codex hooks), and leaves edited files as conflicts for
+manual review. It never rewrites `.agents/config/bridge.json` identity
+or the SQLite ledger, and no schema migration destroys existing data.
+
 ## Offline kit from a source copy
 
 Bring the complete source tree to the machine first. Use Bash, sh, Git
