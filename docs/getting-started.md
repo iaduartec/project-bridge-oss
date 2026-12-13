@@ -10,9 +10,10 @@
 ## Install
 
 ```bash
-# From PyPI (once 0.1.0a1 is published):
-uv tool install project-bridge
-# or: pipx install project-bridge
+# From PyPI (prerelease channel):
+uv tool install --pre project-bridge-oss
+# or: pipx install --pre project-bridge-oss
+# or: pip install --pre project-bridge-oss
 
 # From this source tree (today):
 uv tool install .

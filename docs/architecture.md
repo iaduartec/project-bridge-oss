@@ -79,7 +79,7 @@ claim ownership; legacy agent-only identity cannot claim.
 
 ## Distribution modes
 
-1. **Package mode** (default): `uv tool install project-bridge` →
+1. **Package mode** (default): `uv tool install project-bridge-oss` →
    `bridge` on PATH; MCP configs call `bridge mcp`. Root discovery:
    `PROJECT_BRIDGE_ROOT` → git toplevel from cwd.
 2. **Kit mode** (`bridge init --kit`): engine files copied to

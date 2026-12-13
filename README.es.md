@@ -8,7 +8,7 @@
 
 [![Licencia: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
-[![Estado: 0.1.0 alpha](https://img.shields.io/badge/status-0.1.0a2%20alpha-orange.svg)](CHANGELOG.md)
+[![Estado: 0.1.0 alpha](https://img.shields.io/badge/status-0.1.0a3%20alpha-orange.svg)](CHANGELOG.md)
 
 > **Un proyecto. Varios agentes. Contexto compartido.**
 
@@ -60,7 +60,7 @@ Desde el código fuente (pre-release):
 
 ```bash
 uv tool install .        # o: pipx install .
-# cuando se publique en PyPI:  uv tool install project-bridge
+# cuando se publique en PyPI (prerelease):  uv tool install --pre project-bridge-oss
 ```
 
 En tu proyecto:

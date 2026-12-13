@@ -29,7 +29,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-PROJECT_BRIDGE_VERSION = "0.1.0a2"
+PROJECT_BRIDGE_VERSION = "0.1.0a3"
 SCHEMA_VERSION = 4
 
 # Agent identities are slugs. The known set below ships with first-class
@@ -210,7 +210,7 @@ def bridge_version() -> str:
     try:
         from importlib.metadata import version as _pkg_version
 
-        value = _pkg_version("project-bridge").strip()
+        value = _pkg_version("project-bridge-oss").strip()
         if value:
             return value
     except Exception:  # noqa: BLE001 - kit-copy mode has no package metadata
