@@ -1,15 +1,12 @@
 # Troubleshooting
 
-Start with `bridge doctor`. It separates storage/config health, per-agent
-configuration, MCP backend probes, CLI discovery, and observed real-client
-operations — most issues identify themselves there. Its output contains no
-secrets and is safe to paste into issues.
+Start with `bridge doctor --offline`. Review the project's commands before
+live probes. Redact paths, identifiers and sensitive output before sharing.
 
 ## "bridge: command not found"
 
-The console script isn't on PATH. Reinstall (`uv tool install .` /
-`pipx install .`), or use kit mode (`bridge init --kit` from a source
-checkout) which needs only `python3`.
+Check your tool manager's executable directory on PATH or follow the
+[offline source instructions](getting-started.md#offline-kit-from-a-source-copy).
 
 ## Codex: `codex.discovery FAIL` / MCP server not found
 

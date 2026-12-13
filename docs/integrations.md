@@ -10,7 +10,7 @@ server) plus optional lifecycle hooks. Agent identity is a slug
 (`codex`, `opencode`, `agy`, `claude-code`, `gemini-cli`, or any custom
 `[a-z][a-z0-9_-]{0,29}`).
 
-## OpenAI Codex — VERIFIED (discovery + backend)
+## OpenAI Codex — discovery and backend only
 
 Setup: `bridge init --agents codex` writes a managed block to
 `.codex/config.toml` (`[mcp_servers.project-bridge]`, command `bridge`)
@@ -47,7 +47,11 @@ Setup: `bridge init --agents opencode` merges `mcp.servers.project-bridge`
   OpenCode daemon serving that exact project; without one they FAIL
   honestly (daemon-served sessions are the remaining evidence to collect).
 
-Requires OpenCode ≥ 2 (V2 adapter). `opencode-project` wrapper exists in
+Targets OpenCode V2. In package mode the plugin runs
+`python3 -m project_bridge.adapter`. If uv or pipx isolated the package,
+set `PROJECT_BRIDGE_PYTHON` for OpenCode to the Python executable in that
+tool environment. Check with `"$PROJECT_BRIDGE_PYTHON" -c "import project_bridge.adapter"`.
+ `opencode-project` wrapper exists in
 kit mode for synchronous CLI closures.
 
 ## Claude Code — EXPERIMENTAL
@@ -93,9 +97,9 @@ AGY only loads workspace customizations for *bound* projects.
 fixtures verified by tests; a bound interactive session is required for
 doctor operation receipts.
 
-## Generic MCP clients — VERIFIED
+## Generic MCP clients — protocol tests
 
-Any stdio MCP client can use:
+For clients using this configuration format, try the following entry.
 
 ```json
 { "mcpServers": { "project-bridge": {
@@ -108,16 +112,18 @@ Any stdio MCP client can use:
 `get_decisions`, `record_decision`, `request_handoff`, `get_handoffs`,
 `accept_handoff`, `complete_handoff`, `cancel_handoff`, `agent_registry`.
 Set `PROJECT_BRIDGE_ROOT` if your client launches servers outside the
-repo cwd. Protocol: legacy negotiation (2024-11-05 → 2025-11-25) plus
-modern `server/discover` (2026-07-28).
+repo cwd. Bridge supports
+[legacy initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)
+and [per-request versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
+with `server/discover`. Protocol tests do not certify every client.
 
 ## Windows notes
 
 Core CLI/MCP are native Python. Snippets using `sh -c "...$(git rev-parse
 --show-toplevel)..."` (kit-mode templates) require WSL or Git Bash; the
-package-mode configs (`command: "bridge"`) avoid the shell entirely and
-are preferred on Windows. CI runs a Windows job (non-blocking until
-validated end-to-end).
+package MCP command avoids the shell. Some hooks and doctor syntax checks
+still use POSIX shell commands. CI exercises core Python paths separately
+from real-client workflows. WSL runs Linux tools, not native Windows tools.
 
 ## Reporting verification
 

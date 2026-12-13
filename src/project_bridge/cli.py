@@ -86,7 +86,7 @@ def _build_parser() -> argparse.ArgumentParser:
     sp = add("doctor", help="Evidence-based diagnostics (config, storage, integrations, operation receipts)")
     sp.add_argument("path", nargs="?", default=None)
     sp.add_argument("--json", action="store_true")
-    sp.add_argument("--offline", action="store_true")
+    sp.add_argument("--offline", action="store_true", help="Skip client and configured MCP commands. Use live checks only in trusted projects.")
     sp.add_argument("--strict", action="store_true", help="Exit 2 when operation evidence is pending")
 
     sp = add("tasks", help="List task claims and outcomes")
@@ -121,12 +121,12 @@ def _build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--agent", default=None)
     sp.add_argument("--json", action="store_true")
 
-    sp = add("export", help="Export the coordination ledger as JSON")
+    sp = add("export", help="Export a recent JSON snapshot (up to 50 per category, not a backup)")
     sp.add_argument("--out", default=None, help="Write to file instead of stdout")
 
     add("mcp", help="Run the MCP stdio server (used by agent MCP configs)")
 
-    sp = add("call", help="Call an MCP tool by name with a JSON arguments file/stdin")
+    sp = add("call", help="Call an MCP tool with inline JSON or stdin")
     sp.add_argument("tool")
     sp.add_argument("arguments", nargs="?", default=None,
                     help="JSON object (default: read stdin)")

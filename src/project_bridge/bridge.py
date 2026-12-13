@@ -29,7 +29,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-PROJECT_BRIDGE_VERSION = "0.1.0a3"
+PROJECT_BRIDGE_VERSION = "0.1.0a4"
 SCHEMA_VERSION = 4
 
 # Agent identities are slugs. The known set below ships with first-class

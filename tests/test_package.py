@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
@@ -157,11 +158,52 @@ class InstallerTest(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.root, ignore_errors=True)
 
+    def test_same_second_backups_preserve_both_versions(self):
+        path = self.root / "AGENTS.md"
+        with patch.object(installer, "datetime") as clock:
+            clock.now.return_value.strftime.return_value = "20261213-100000"
+            path.write_text("before")
+            first = installer._backup(self.root, [path])
+            path.write_text("after")
+            second = installer._backup(self.root, [path])
+        self.assertEqual((first / path.name).read_text(), "before")
+        self.assertEqual((second / path.name).read_text(), "after")
+        self.assertIn(second.name, (second / "ROLLBACK.md").read_text())
+
+    def test_mcp_commands_follow_install_mode(self):
+        for kit in (False, True):
+            result = installer.init_project(self.root, agents=["claude-code", "gemini-cli"], kit=kit)
+            self.assertTrue(result["ok"], result)
+            for path in (".mcp.json", ".gemini/settings.json"):
+                entry = json.loads((self.root / path).read_text())["mcpServers"]["project-bridge"]
+                self.assertEqual(entry["command"], "sh" if kit else "bridge")
+                if kit:
+                    self.assertIn(".agents/scripts/bridge", entry["args"][-1])
+                else:
+                    self.assertEqual(entry["args"], ["mcp"])
+
     def test_init_dry_run_writes_nothing(self):
         result = installer.init_project(self.root, agents=["claude-code"], dry_run=True)
         self.assertTrue(result["ok"], result)
         self.assertFalse((self.root / ".mcp.json").exists())
         self.assertFalse((self.root / ".agents" / "config" / "bridge.json").exists())
+
+    def test_uninstall_preserves_edits_and_backs_up_before_removal(self):
+        installer.init_project(self.root, agents=["codex", "opencode", "agy"])
+        plugin = self.root / ".opencode/plugins/project-bridge.ts"
+        plugin.write_text("// local edits to project-bridge")
+        hook = self.root / ".codex/hooks.json"
+        original = hook.read_bytes()
+        preview = installer.uninstall_project(self.root, dry_run=True)
+        self.assertTrue(hook.exists())
+        result = installer.uninstall_project(self.root)
+        self.assertEqual(preview["files"], result["files"])
+        self.assertEqual(plugin.read_text(), "// local edits to project-bridge")
+        self.assertFalse(hook.exists())
+        self.assertEqual((self.root / result["backup"] / ".codex/hooks.json").read_bytes(), original)
+        self.assertFalse((self.root / ".agents/plugins/project-bridge/plugin.json").exists())
+        for path in (".agents/state/project-bridge.sqlite", result["backup"] + "/FILES.txt"):
+            subprocess.check_call(["git", "check-ignore", "-q", path], cwd=self.root)
 
     def test_init_then_uninstall_agent_roundtrip(self):
         result = installer.init_project(
@@ -173,6 +215,8 @@ class InstallerTest(unittest.TestCase):
 
         removed = installer.uninstall_project(self.root, agent="claude-code")
         self.assertTrue(removed["ok"], removed)
+        for path in ("AGENTS.md", ".gitignore", ".codex/config.toml"):
+            self.assertIn(installer.BEGIN, (self.root / path).read_text())
         mcp = json.loads((self.root / ".mcp.json").read_text(encoding="utf-8"))
         self.assertNotIn("project-bridge", mcp.get("mcpServers", {}))
         cfg = json.loads((self.root / ".agents" / "config" / "bridge.json").read_text(encoding="utf-8"))

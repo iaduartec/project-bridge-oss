@@ -6,8 +6,8 @@ move up only with a clear user need and a small implementation.
 
 ## Now — 0.1.x alphas/betas
 
-- Public alpha release: PyPI (`project-bridge`), GitHub Releases with
-  checksums, `uv tool install` / `pipx install` paths.
+- Keep the published PyPI alpha (`project-bridge-oss`) and GitHub Releases
+  aligned. Check prerelease flags, checksums and install instructions.
 - Harden integrations to VERIFIED status with real clients:
   Codex (trusted-project flow), OpenCode (daemon-loaded checks), Claude Code
   (`.mcp.json` approval flow), Gemini CLI / Antigravity transition watch.

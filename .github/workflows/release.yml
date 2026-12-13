@@ -69,6 +69,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${{ github.ref_name }}" dist/* \
-            --title "Project Bridge ${{ github.ref_name }}" \
-            --notes "Pre-release alpha. See CHANGELOG.md in the repository for details. Verify downloads with dist/SHA256SUMS.txt."
+          flags=()
+          if [[ "$GITHUB_REF_NAME" =~ (a|b|rc)[0-9]+$ ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag "${flags[@]}" \
+            --title "Project Bridge $GITHUB_REF_NAME" \
+            --notes "See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md) for changes. Verify downloads with SHA256SUMS.txt."

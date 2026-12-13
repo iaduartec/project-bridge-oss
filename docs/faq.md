@@ -13,22 +13,18 @@ coordination metadata.
 No. Local SQLite file, stdlib-only Python, works fully offline.
 
 **What data does it store?**
-Bounded summaries you/agent record (changes, decisions, handoffs, claims),
-sanitized for secret-shaped values. Never file contents, prompts, or chat
-transcripts. See `docs/security/privacy.md`.
+Summaries, paths, claims and client observations. Redaction is best effort.
+Keep secrets out of free text. See [privacy](security/privacy.md).
 
 **Which agents are supported?**
-Codex, OpenCode, Claude Code, Gemini CLI, Antigravity (AGY), any generic
-MCP client, and arbitrary custom slugs for claims/handoffs. See the
-verified/experimental breakdown in `docs/integrations.md` — we label
-honestly and `bridge doctor` shows what's actually verified on your
-machine.
+See [integration evidence](integrations.md) for Codex, OpenCode, Claude
+Code, Gemini CLI and Antigravity. Other clients can try stdio MCP. Custom
+agent names work for claims and handoffs.
 
 **How is this different from AGENTS.md or memory banks?**
-Those are static text every agent reads. Bridge adds enforced mechanics:
-atomic claims with expiry and conflict detection, a typed handoff state
-machine, deduplication, and a compact status budget — things plain files
-can't guarantee between independently started agents.
+Instruction files describe conventions. Bridge tracks changing state,
+including advisory claims with expiry and structured handoff results.
+Agents can ignore these records and edit files independently.
 
 **Different from Claude Agent Teams / Beads?**
 Agent Teams is Claude-only and session-scoped. Beads is a heavier

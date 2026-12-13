@@ -1,170 +1,71 @@
-<p align="center"><img src="assets/logo.svg" alt="Project Bridge logo" width="110"></p>
-
 # Project Bridge
 
-**Local-first coordination for AI coding agents.**
+[Español](https://github.com/iaduartec/project-bridge-oss/blob/main/README.es.md) · [PyPI](https://pypi.org/project/project-bridge-oss/) · [Documentation](https://github.com/iaduartec/project-bridge-oss/blob/main/docs/index.md) · [MIT](https://github.com/iaduartec/project-bridge-oss/blob/main/LICENSE)
 
-**Switch agents. Keep context. Continue working.**
+**Switch coding agents in the same Git checkout without copying a chat transcript.** Project Bridge is a local CLI and Model Context Protocol (MCP) server. It gives agents a shared view of work in progress, decisions and review requests. **Alpha** · Python 3.11+ · Git · no Python runtime dependencies.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
-[![Status: 0.1.0 alpha](https://img.shields.io/badge/status-0.1.0a3%20alpha-orange.svg)](CHANGELOG.md)
+For example, Codex claims `app.py` and adds a helper. A reviewer using Claude Code can see the pending handoff, inspect the Git diff and record a decision. When Codex resumes, it can read the result. Both agents must participate. A claim expires and can flag overlapping work, but **it cannot block edits or prevent merge conflicts**.
 
-> **One project. Multiple agents. Shared context.**
+## Try a handoff without an account
 
-Project Bridge lets different AI coding agents — Codex, OpenCode, Claude
-Code, Gemini CLI / Antigravity, and others — work on the **same** repository
-without losing context, duplicating work, or stepping on each other's files.
-It is a small, local-first coordination layer: a compact shared status,
-atomic task claims with expiry, structured agent-to-agent handoffs, and a
-change/decision ledger, stored in one local SQLite file inside your repo.
-
-**Git remains the source of truth for code.** Bridge stores coordination
-metadata only — never file contents, prompts, or chat transcripts. No
-daemon, no cloud, no API keys, no telemetry, and **zero runtime
-dependencies** (Python ≥ 3.11 standard library only).
-
-[Español](README.es.md) · [Docs](docs/getting-started.md) · [Integrations](docs/integrations.md) · [Security](SECURITY.md)
-
-## Why
-
-Static instruction files (`AGENTS.md`, `CLAUDE.md`, …) are solved — every
-agent reads them. In-agent subagents are solved — inside one vendor.
-Cross-vendor coordination on the same repo is not: when you switch from
-Codex to OpenCode (or hand review to Claude Code), each agent starts blind,
-re-reads the repo, and may claim the same files. Project Bridge fills that
-gap with a vendor-neutral, deterministic layer (no LLM calls of its own):
-
-- **Shared project context** — a compact, byte-budgeted status (branch, HEAD,
-  working tree, active claims, recent changes, decisions, pending handoffs)
-  any agent can load at session start in ~2 KB instead of re-deriving it.
-- **Task coordination** — advisory claims with TTL leases and scope-based
-  conflict detection, so two agents don't edit the same files at once.
-  Expired claims are recoverable instead of becoming stale locks forever.
-- **Agent handoffs** — structured, bounded work items (from→to agent, goal,
-  scope, branch/commit, tests, risks, continuation instructions) that let
-  work continue across providers without replaying a conversation.
-- **Change ledger** — who changed what, which decisions were taken, with
-  deduplication IDs and git references; exportable as JSON.
-- **Health checks** — `bridge doctor` separates "config looks fine" from
-  "the real client actually operated successfully" and tells you which.
-
-## Quickstart
-
-From source (pre-release):
+Run in a new directory with Git and Python 3.11+ (on Windows use `py -3` if needed). The script uses the source tree directly. It simulates both agents, edits a file in a temporary Git repository and cleans up on exit. No client, API key or package installation is needed.
 
 ```bash
-uv tool install --pre project-bridge-oss
-# or: pipx install project-bridge-oss --pip-args="--pre"
-# or from source: uv tool install .
+git clone https://github.com/iaduartec/project-bridge-oss.git
+cd project-bridge-oss
+python3 examples/two_agent_handoff.py
 ```
-(0.1.x are prereleases — `--pre` matters until 0.1.0 stable.)
 
-In your project:
+Output excerpt from the source demo
+
+```text
+codex -> claude-code: review requested
+claude-code sees 1 pending handoff
+claude-code completed review: approved
+codex released claim
+```
+
+## Install the CLI
+
+Choose one command. The published [alpha](https://pypi.org/project/project-bridge-oss/) can lag behind this checkout.
 
 ```bash
-cd your-repo            # must be a git repo
-bridge init --agents codex,opencode,claude-code,gemini-cli
-bridge status           # compact shared context
-bridge doctor           # what's configured vs actually verified
+uv tool install --prerelease allow project-bridge-oss
+# Or with pipx
+pipx install project-bridge-oss --pip-args="--pre"
+# Or from the cloned project-bridge-oss directory
+uv tool install .
 ```
 
-Then start your agents — each reads the shared status via MCP/hooks and
-coordinates through Bridge. Full walkthrough:
-[`docs/getting-started.md`](docs/getting-started.md), runnable demo:
-[`examples/two_agent_handoff.py`](examples/two_agent_handoff.py).
+With the source version on PATH, run `bash examples/demo.sh` for the CLI equivalent. See the [offline kit walkthrough](https://github.com/iaduartec/project-bridge-oss/blob/main/docs/getting-started.md) for a setup without PyPI.
 
-## How it works
+## Connect one client
 
-```mermaid
-flowchart TB
-    codex["Codex"] --> bridge
-    opencode["OpenCode"] --> bridge
-    claude["Claude Code"] --> bridge
-    gemini["Gemini CLI / AGY"] --> bridge
-    bridge["Project Bridge<br/>(.agents/state/*.sqlite — local only)"]
-    bridge --> git["Git — authoritative<br/>code, branches, commits, merges"]
+In a trusted Git repository, choose only the clients you use. Replace `codex` with `opencode`, `claude-code`, `gemini-cli` or `agy`. Omitting `--agents` selects Codex and OpenCode. Review the preview before writing project instructions, ignore rules and client configuration.
+
+```bash
+bridge init --agents codex --dry-run
+bridge init --agents codex
+bridge status
+bridge doctor --offline
 ```
 
-- Engine: Python stdlib + SQLite (WAL, schema-versioned migrations,
-  pre-migration backups). Works fully offline.
-- Transport: hand-rolled MCP stdio JSON-RPC server (16 deterministic tools;
-  legacy protocol negotiation 2024-11-05 → 2025-11-25, plus modern
-  `server/discover` for 2026-07-28 clients).
-- Distribution: pip package (`bridge` CLI) **or** kit mode (`bridge init
-  --kit`) which copies the engine into `.agents/` for offline/PyPI-free use.
-  Both read/write the same database format (schema v4; v1–v3 auto-migrate).
+Review configured commands before running live `bridge doctor`. It can launch clients and MCP servers. Configuration, client discovery, runtime loading and successful calls are separate checks. Ask the client to call `project_status` and check `bridge doctor` again. A backend probe alone leaves client operation unverified. Disabled clients are skipped.
 
-Key CLI commands: `init`, `integrate`, `uninstall`, `status`, `context`,
-`doctor`, `tasks`, `claim`, `release`, `agents`, `handoffs`, `handoff`,
-`export`, `mcp`, `call`. All support `--json` where it makes sense; exit
-codes are 0 (ok), 1 (domain failure), 2 (usage).
+| Client | Evidence recorded in the [compatibility matrix](https://github.com/iaduartec/project-bridge-oss/blob/main/docs/research/compatibility-matrix.md) |
+| --- | --- |
+| OpenCode V2 | One CLI tool call with receipt. Daemon loading and session closure pending. |
+| Codex | Trusted project discovery and backend probe. Live call pending. |
+| Claude Code, Gemini CLI, Antigravity | Experimental. Approval, trust or workspace binding may be needed. |
+| Other MCP clients | Stdio protocol tests. Check your client separately. |
 
-## Integrations
+[Integration setup](https://github.com/iaduartec/project-bridge-oss/blob/main/docs/integrations.md) · [Troubleshooting](https://github.com/iaduartec/project-bridge-oss/blob/main/docs/troubleshooting.md)
 
-| Agent | Integration | Status |
-| --- | --- | --- |
-| Codex | MCP server + SessionStart/Stop hooks | **VERIFIED** (config discovery with trusted project; backend probe) |
-| OpenCode | MCP server (V2 shape) + V2 plugin | **VERIFIED** (real `opencode run` tool call + receipt, 2026-12-13; daemon-loaded checks pending) |
-| Claude Code | Project `.mcp.json` MCP server | EXPERIMENTAL (CLI lists it; approval is interactive-first-run) |
-| Gemini CLI | `.gemini/settings.json` MCP server | EXPERIMENTAL (folder-trust gated; product transitioning to Antigravity) |
-| Antigravity (AGY) | Workspace MCP + hooks + plugin | EXPERIMENTAL (kit-mode verified; see docs) |
-| Any MCP client | `bridge mcp` stdio server | VERIFIED (protocol-level tests + real-client probes) |
-| Custom agents | slug-based handoffs/claims | Available without code changes |
+## Data and limits
 
-Detail, caveats, and per-client setup: [`docs/integrations.md`](docs/integrations.md)
-and [`integrations/`](integrations/README.md).
+- Git remains authoritative for code. Bridge stores coordination records in `.agents/state/project-bridge.sqlite`. Separate clones do not share that file automatically.
+- The engine needs no cloud service or telemetry. Paths and free text can be sensitive. Keep secrets out of summaries and review what clients send to model providers. SQLite is unencrypted.
+- History grows locally. `bridge export` is a bounded snapshot. `bridge uninstall` keeps state by default. Review the [privacy guide](https://github.com/iaduartec/project-bridge-oss/blob/main/docs/security/privacy.md) before sharing or removing data.
+- Prefer the package on native Windows. Kit launchers and some hooks require a POSIX shell. See [architecture](https://github.com/iaduartec/project-bridge-oss/blob/main/docs/architecture.md) and [local benchmarks](https://github.com/iaduartec/project-bridge-oss/blob/main/docs/benchmarks.md).
 
-## How it compares
-
-| Capability | Project Bridge | AGENTS.md only | Claude Agent Teams | Beads | Cline Memory Bank |
-| --- | --- | --- | --- | --- | --- |
-| Cross-vendor, same-repo coordination | ✅ | ❌ | ❌ (Claude-only) | ✅ | ❌ (files by convention) |
-| Atomic task claims + TTL/conflict detection | ✅ | ❌ | ✅ (internal) | ✅ | ❌ |
-| Structured cross-agent handoffs | ✅ | ❌ | mailbox (internal) | issues | ❌ |
-| Local-first, offline, no account | ✅ | ✅ | ✅ | partial (Dolt sync model) | ✅ |
-| Runtime dependencies | none | n/a | n/a | Go/Dolt stack | n/a |
-
-Sources and caveats: [`docs/research/competitive-analysis.md`](docs/research/competitive-analysis.md).
-
-## Security & privacy
-
-Local-first and metadata-only by design. Inputs are sanitized (secret-shaped
-values redacted, size caps), paths are validated against traversal/symlink
-escapes, agent-generated content is treated as untrusted data, and the MCP
-server exposes no shell or arbitrary-filesystem tools. No telemetry, ever.
-Model, privacy notes, and trust boundaries:
-[`docs/security/threat-model.md`](docs/security/threat-model.md) ·
-[`docs/security/privacy.md`](docs/security/privacy.md) ·
-[`SECURITY.md`](SECURITY.md).
-
-## Limitations (honest)
-
-- Claims are **advisory**: Bridge warns about conflicts; Git still resolves
-  real conflicts. Nothing physically stops an agent ignoring a claim.
-- Single-machine, single-repo scope. No distributed sync (by design).
-- The ledger grows with use; retention/compaction is manual today
-  (`bridge export` + pruning `.agents/state/`), improved compaction is on
-  the roadmap.
-- Integration status varies per client (see table) — `bridge doctor` tells
-  you exactly what was verified and what wasn't.
-- Windows: MCP/CLI paths are native and CI-green; POSIX-only kit pieces
-  (bash launcher, `sh -c` hook snippets) skip explicitly on native Windows
-  (use WSL/Git Bash or package-mode configs).
-
-## Performance (local numbers, reproducible)
-
-Run `python benchmarks/bench.py` on your machine. On the maintainer's
-machine (2026-12-13, isolated temp repo): status ≈ 5.6 ms median,
-record_change ≈ 4.4 ms, claim+release ≈ 3.7 ms, full handoff
-create+accept+complete ≈ 12.3 ms; compact context 481 bytes of a 2048-byte
-budget; SQLite ≈ 156 KB after 100 recorded changes.
-
-## Contributing
-
-See [`CONTRIBUTING.md`](CONTRIBUTING.md). Small, deterministic, stdlib-only
-changes with tests are the fastest to merge.
-
-## License
-
-MIT — see [`LICENSE`](LICENSE).
+[Security reports](https://github.com/iaduartec/project-bridge-oss/blob/main/SECURITY.md) · [Support](https://github.com/iaduartec/project-bridge-oss/blob/main/SUPPORT.md) · [Contributing](https://github.com/iaduartec/project-bridge-oss/blob/main/CONTRIBUTING.md) · [Roadmap](https://github.com/iaduartec/project-bridge-oss/blob/main/ROADMAP.md) · [Changelog](https://github.com/iaduartec/project-bridge-oss/blob/main/CHANGELOG.md)

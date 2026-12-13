@@ -20,13 +20,17 @@ from project_bridge import bridge, installer  # noqa: E402
 
 
 def main() -> int:
-    root = Path(tempfile.mkdtemp(prefix="pb-example-cx-oc-"))
+    with tempfile.TemporaryDirectory(prefix="pb-example-cx-oc-") as directory:
+        return run_demo(Path(directory))
+
+
+def run_demo(root: Path) -> int:
     subprocess.check_call(["git", "init", "-q"], cwd=root)
     subprocess.check_call(["git", "config", "user.email", "t@example.invalid"], cwd=root)
     subprocess.check_call(["git", "config", "user.name", "T"], cwd=root)
     (root / "auth.py").write_text("# auth module\n")
     subprocess.check_call(["git", "add", "auth.py"], cwd=root)
-    subprocess.check_call(["git", "commit", "-q", "-m", "init"], cwd=root)
+    subprocess.check_call(["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init"], cwd=root)
 
     result = installer.init_project(root, agents=["codex", "opencode"])
     assert result["ok"], result

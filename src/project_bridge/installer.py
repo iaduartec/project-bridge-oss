@@ -20,6 +20,7 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
 import uuid
 from datetime import datetime
 from importlib.resources import files
@@ -125,7 +126,6 @@ class Plan:
 
 def _backup(root: Path, targets: list[Path]) -> Path | None:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    backup_dir = root / f".agent-coordination-backup-{stamp}"
     seen: set[Path] = set()
     files_touched = []
     for p in targets:
@@ -134,7 +134,7 @@ def _backup(root: Path, targets: list[Path]) -> Path | None:
             files_touched.append(p)
     if not files_touched:
         return None
-    backup_dir.mkdir(parents=True, exist_ok=True)
+    backup_dir = Path(tempfile.mkdtemp(prefix=f".agent-coordination-backup-{stamp}-", dir=root))
     manifest = []
     for p in files_touched:
         rel = p.relative_to(root)
@@ -146,7 +146,7 @@ def _backup(root: Path, targets: list[Path]) -> Path | None:
     (backup_dir / "ROLLBACK.md").write_text(
         "# Rollback\n\nCopies of files as they were BEFORE the Project Bridge "
         "install that created this directory.\n\n"
-        "```\ncp .agent-coordination-backup-" + stamp + "/<path> <path>\n```\n\nFiles:\n"
+        "```\ncp " + backup_dir.name + "/<path> <path>\n```\n\nFiles:\n"
         + "\n".join(manifest) + "\n",
         encoding="utf-8",
     )
@@ -178,7 +178,11 @@ def _bridge_json_template(root: Path, enabled: set[str]) -> str:
     return json.dumps(data, indent=2) + "\n"
 
 
-def _mcp_command_package() -> dict[str, Any]:
+def _mcp_command(kit: bool) -> dict[str, Any]:
+    if kit:
+        return {"command": "sh", "args": [
+            "-c", 'exec "$(git rev-parse --show-toplevel)/.agents/scripts/bridge" mcp',
+        ]}
     return {"command": "bridge", "args": ["mcp"]}
 
 
@@ -207,7 +211,7 @@ def _install_managed_json(plan: Plan, root: Path, rel: str, content: str) -> Non
         plan.results.append((rel, "conflict"))
 
 
-def _integrate_codex(plan: Plan, root: Path, kit: bool) -> None:
+def _codex_files(kit: bool) -> tuple[str, str]:
     if kit:
         block = _read_text(_templates() / "codex_mcp.toml")
         hooks_content = _read_text(_templates() / "codex_hooks.json")
@@ -243,6 +247,11 @@ def _integrate_codex(plan: Plan, root: Path, kit: bool) -> None:
                 }],
             },
         }, indent=2) + "\n"
+    return block, hooks_content
+
+
+def _integrate_codex(plan: Plan, root: Path, kit: bool) -> None:
+    block, hooks_content = _codex_files(kit)
     path = root / ".codex/config.toml"
     new_text, action = upsert_block(_read_text(path), block)
     if action == "conflict":
@@ -280,7 +289,7 @@ def _integrate_claude_code(plan: Plan, root: Path, kit: bool) -> None:
     # the workspace interactively; doctor reports this state honestly.
     def mutate(data):
         servers = data.get("mcpServers") if isinstance(data.get("mcpServers"), dict) else {}
-        entry = _mcp_command_package()
+        entry = _mcp_command(kit)
         entry["env"] = {"PROJECT_BRIDGE_AGENT": "claude-code"}
         servers["project-bridge"] = entry
         data["mcpServers"] = servers
@@ -294,7 +303,7 @@ def _integrate_gemini(plan: Plan, root: Path, kit: bool) -> None:
     # to share the same instruction file across agents).
     def mutate(data):
         servers = data.get("mcpServers") if isinstance(data.get("mcpServers"), dict) else {}
-        entry = _mcp_command_package()
+        entry = _mcp_command(kit)
         entry["env"] = {"PROJECT_BRIDGE_AGENT": "gemini-cli"}
         entry["trust"] = False
         servers["project-bridge"] = entry
@@ -306,17 +315,14 @@ def _integrate_gemini(plan: Plan, root: Path, kit: bool) -> None:
     _merge_json_config(plan, root, ".gemini/settings.json", mutate)
 
 
-def _integrate_agy(plan: Plan, root: Path, kit: bool) -> None:
+def _agy_files(kit: bool) -> dict[str, str]:
     if kit:
-        _install_managed_json(plan, root, ".agents/hooks.json",
-                              _read_text(_templates() / "agents_hooks.json"))
-        _install_managed_json(plan, root, ".agents/mcp_config.json",
-                              _read_text(_templates() / "plugin/mcp_config.json"))
+        hooks_text = _read_text(_templates() / "agents_hooks.json")
+        mcp_text = _read_text(_templates() / "plugin/mcp_config.json")
     else:
         mcp_cfg = {"mcpServers": {"project-bridge": {
-            **_mcp_command_package(), "env": {"PROJECT_BRIDGE_AGENT": "agy"}}}}
-        _install_managed_json(plan, root, ".agents/mcp_config.json",
-                              json.dumps(mcp_cfg, indent=2) + "\n")
+            **_mcp_command(kit), "env": {"PROJECT_BRIDGE_AGENT": "agy"}}}}
+        mcp_text = json.dumps(mcp_cfg, indent=2) + "\n"
         hooks = {
             "project-bridge-status": {
                 "enabled": True,
@@ -335,14 +341,16 @@ def _integrate_agy(plan: Plan, root: Path, kit: bool) -> None:
                 }],
             },
         }
-        _install_managed_json(plan, root, ".agents/hooks.json",
-                              json.dumps(hooks, indent=2) + "\n")
-    pkg_src = _templates() / "plugin"
+        hooks_text = json.dumps(hooks, indent=2) + "\n"
+    files = {".agents/hooks.json": hooks_text, ".agents/mcp_config.json": mcp_text}
     for fname in ("plugin.json", "mcp_config.json"):
-        src = pkg_src / fname
-        if src.is_file():
-            _install_managed_json(plan, root, f".agents/plugins/project-bridge/{fname}",
-                                  _read_text(src))
+        files[f".agents/plugins/project-bridge/{fname}"] = _read_text(_templates() / "plugin" / fname)
+    return files
+
+
+def _integrate_agy(plan: Plan, root: Path, kit: bool) -> None:
+    for rel, content in _agy_files(kit).items():
+        _install_managed_json(plan, root, rel, content)
 
 
 _INTEGRATORS = {
@@ -404,6 +412,8 @@ def _touched_paths(root: Path, agents: set[str], kit: bool) -> list[Path]:
         root / ".gemini/settings.json",
         root / ".agents/hooks.json",
         root / ".agents/mcp_config.json",
+        root / ".agents/plugins/project-bridge/plugin.json",
+        root / ".agents/plugins/project-bridge/mcp_config.json",
         root / ".opencode/plugins/project-bridge.ts",
     ]
     if kit:
@@ -510,22 +520,25 @@ def uninstall_project(target: Path, agent: str | None = None, purge_state: bool 
     if root is None:
         return {"ok": False, "error": f"not a git repository: {target}"}
     root = root.resolve()
-    plan = Plan(dry_run)
+    if agent is not None and agent not in _INTEGRATORS:
+        return {"ok": False, "error": f"unknown integration: {agent}"}
     results: list[tuple[str, str]] = []
     writes: list[tuple[Path, str]] = []
-
-    def record(rel: str, action: str) -> None:
-        results.append((rel, action))
-        if action == "conflict":
-            results[-1] = (rel, "conflict")
-
-    # Marker blocks (all integrations share AGENTS.md/.gitignore; codex toml)
-    for rel in ("AGENTS.md", ".gitignore", ".codex/config.toml"):
+    removals: list[Path] = []
+    markers = [] if agent else ["AGENTS.md", ".gitignore"]
+    if agent in (None, "codex"):
+        markers.append(".codex/config.toml")
+    for rel in markers:
         path = root / rel
         if not path.is_file():
             continue
         new_text, action = remove_block(_read_text(path))
-        record(rel, action)
+        results.append((rel, action))
+        if rel == ".gitignore" and action == "removed":
+            # Backups and retained state remain private after uninstall.
+            for rule in (".agent-coordination-backup-*/", ".agents/state/"):
+                if rule not in new_text.splitlines():
+                    new_text = new_text.rstrip("\n") + "\n" + rule + "\n"
         if action == "removed" and not dry_run:
             writes.append((path, new_text))
 
@@ -563,25 +576,25 @@ def uninstall_project(target: Path, agent: str | None = None, purge_state: bool 
         drop_json(".gemini/settings.json", drop_mcp_servers)
     if "opencode" in targets:
         drop_json("opencode.json", drop_opencode)
-        p = root / ".opencode/plugins/project-bridge.ts"
-        if p.is_file():
-            results.append((".opencode/plugins/project-bridge.ts", "removed"))
-            if not dry_run:
-                p.unlink()
+
+    # Only remove exact shipped files. Keep locally modified hooks and plugins.
+    def remove_managed(rel, *versions):
+        path = root / rel
+        if path.is_file():
+            if _read_text(path) in versions:
+                removals.append(path)
+                results.append((rel, "removed"))
+            else:
+                results.append((rel, "conflict"))
+
+    if "opencode" in targets:
+        remove_managed(".opencode/plugins/project-bridge.ts", _read_text(_templates() / "opencode_plugin.ts"))
     if "codex" in targets:
-        for rel in (".codex/hooks.json",):
-            p = root / rel
-            if p.is_file() and "project-bridge" in _read_text(p).lower():
-                results.append((rel, "removed"))
-                if not dry_run:
-                    p.unlink()
+        remove_managed(".codex/hooks.json", _codex_files(False)[1], _codex_files(True)[1])
     if "agy" in targets:
-        for rel in (".agents/hooks.json", ".agents/mcp_config.json"):
-            p = root / rel
-            if p.is_file() and "project-bridge" in _read_text(p).lower():
-                results.append((rel, "removed"))
-                if not dry_run:
-                    p.unlink()
+        kit_files = _agy_files(True)
+        for rel, content in _agy_files(False).items():
+            remove_managed(rel, content, kit_files[rel])
 
     # Disable agents in bridge.json (config/state preserved unless purged).
     cfg_path = root / ".agents/config/bridge.json"
@@ -604,6 +617,8 @@ def uninstall_project(target: Path, agent: str | None = None, purge_state: bool 
         for path, content in writes:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
+        for path in removals:
+            path.unlink()
         # Kit-copied files: remove only when no agent argument (full uninstall)
         # and the content matches the shipped kit (never delete user edits).
         if agent is None:
@@ -630,4 +645,4 @@ def uninstall_project(target: Path, agent: str | None = None, purge_state: bool 
             "backup": str(backup.relative_to(root)) if backup else None,
             "files": [{"path": rel, "action": a} for rel, a in results],
             "removed_kit_files": removed_kit,
-            "state_purged": bool(purge_state)}
+            "state_purged": bool(purge_state and not dry_run)}

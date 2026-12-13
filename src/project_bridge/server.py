@@ -28,6 +28,8 @@ except ImportError:  # kit-copy mode: flat files under .agents/project-bridge/
 LEGACY_PROTOCOL_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
 PROTOCOL_VERSION = "2025-11-25"
 MODERN_PROTOCOL_VERSION = "2026-07-28"
+SUPPORTED_VERSIONS = [MODERN_PROTOCOL_VERSION, *reversed(LEGACY_PROTOCOL_VERSIONS)]
+VERSION_KEY = "io.modelcontextprotocol/protocolVersion"
 SERVER_INFO = {"name": "project-bridge", "version": bridge.bridge_version()}
 
 TOOLS: list[dict[str, Any]] = [
@@ -426,12 +428,27 @@ def handle(req: dict[str, Any]) -> dict[str, Any] | None:
     if str(method).startswith("notifications/"):
         return None
 
+    meta = params.get("_meta", {}) if isinstance(params, dict) else None
+    if not isinstance(meta, dict) or (VERSION_KEY in meta and not isinstance(meta[VERSION_KEY], str)):
+        return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": "Invalid params"}}
+    version = meta.get(VERSION_KEY)
+    if version is not None and version != MODERN_PROTOCOL_VERSION:
+        return {"jsonrpc": "2.0", "id": rid, "error": {
+            "code": -32022, "message": "Unsupported protocol version",
+            "data": {"requested": version, "supported": SUPPORTED_VERSIONS},
+        }}
+    complete = {"resultType": "complete"} if version else {}
     if method == "server/discover":
         # Modern-revision discovery (2026-07-28): stateless, per-request _meta.
         return {
             "jsonrpc": "2.0",
             "id": rid,
             "result": {
+                "resultType": "complete",
+                "supportedVersions": SUPPORTED_VERSIONS,
+                "ttlMs": 0,
+                "cacheScope": "private",
+                "_meta": {"io.modelcontextprotocol/serverInfo": SERVER_INFO},
                 "protocolVersion": MODERN_PROTOCOL_VERSION,
                 "capabilities": {"tools": {}},
                 "serverInfo": SERVER_INFO,
@@ -453,17 +470,20 @@ def handle(req: dict[str, Any]) -> dict[str, Any] | None:
         }
 
     if method == "ping":
-        return {"jsonrpc": "2.0", "id": rid, "result": {}}
+        return {"jsonrpc": "2.0", "id": rid, "result": complete}
 
     if method == "tools/list":
-        return {"jsonrpc": "2.0", "id": rid, "result": {"tools": TOOLS}}
+        listing = {"tools": TOOLS}
+        if version:
+            listing.update(complete, ttlMs=0, cacheScope="private")
+        return {"jsonrpc": "2.0", "id": rid, "result": listing}
 
     if method == "tools/call":
         name = params.get("name") or ""
         args = params.get("arguments") or {}
         if not isinstance(args, dict):
             args = {}
-        result = call_tool(name, args)
+        result = {**complete, **call_tool(name, args)}
         return {"jsonrpc": "2.0", "id": rid, "result": result}
 
     # method not found
@@ -476,7 +496,7 @@ def handle(req: dict[str, Any]) -> dict[str, Any] | None:
 
 def main() -> None:
     # Line-delimited JSON-RPC over stdio (MCP stdio transport)
-    client_info: dict[str, str] | None = None
+    legacy_info = None
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -487,11 +507,20 @@ def main() -> None:
             continue
         if not isinstance(req, dict):
             continue
-        if req.get("method") == "initialize":
-            info = (req.get("params") or {}).get("clientInfo")
+        params = req.get("params")
+        params = params if isinstance(params, dict) else {}
+        meta = params.get("_meta")
+        modern = isinstance(meta, dict) and VERSION_KEY in meta
+        client_info = legacy_info
+        if modern or req.get("method") == "initialize":
+            # Never attribute a stateless call to a previous client.
+            client_info = None
+            info = meta.get("io.modelcontextprotocol/clientInfo") if modern else params.get("clientInfo")
             if isinstance(info, dict) and isinstance(info.get("name"), str) and info["name"].strip():
                 client_info = {"client_name": info["name"].strip()[:100],
                                "protocol_client_version": str(info.get("version") or "")[:100]}
+            if not modern:
+                legacy_info = client_info
         resp = handle(req)
         if resp is not None:
             if (not os.environ.get("PROJECT_BRIDGE_PROBE") and client_info
@@ -505,6 +534,8 @@ def main() -> None:
                             loaded_config_hash=LOADED_CONFIG_HASH, loaded_bridge_version=LOADED_BRIDGE_VERSION)
                     except Exception as exc:
                         resp = {"jsonrpc": "2.0", "id": req.get("id"), "result": _err_result(f"adapter receipt failed: {exc}")}
+                        if modern:
+                            resp["result"]["resultType"] = "complete"
             sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
             sys.stdout.flush()
 

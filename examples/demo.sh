@@ -1,31 +1,28 @@
 #!/usr/bin/env bash
-# Deterministic terminal demo (record it with asciinema if you like):
-#   asciinema rec pb-demo.cast --command "bash examples/demo.sh"
-# Creates an isolated temp repo; needs `bridge` on PATH.
+# Local CLI demo; needs `bridge` on PATH and no agent credentials.
 set -euo pipefail
 
 DEMO_DIR="$(mktemp -d)"
 trap 'rm -rf "$DEMO_DIR"' EXIT
 cd "$DEMO_DIR"
+unset PROJECT_BRIDGE_ROOT GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 git init -q
-git config user.email t@example.invalid
+git config user.email demo@example.invalid
 git config user.name Demo
-echo "# demo project" > README.md
-git add -A && git commit -qm "init"
+printf '# Demo project\n' > README.md
+git add README.md
+git -c commit.gpgsign=false commit -qm init
 
-echo '$ bridge init . --agents codex,opencode,claude-code'
-bridge init . --agents codex,opencode,claude-code >/dev/null
-
-echo '$ bridge claim demo-task --agent codex --session-id demo-1 --scope README.md'
+bridge init . --agents codex,claude-code >/dev/null
 bridge claim demo-task --agent codex --session-id demo-1 --scope README.md >/dev/null
-
-echo '$ bridge call request_handoff {...codex -> claude-code review...}'
-PROJECT_BRIDGE_AGENT=codex bridge call request_handoff '{"to_agent":"claude-code","type":"review","task":"demo-task","title":"Review demo","summary":"Please review the demo change.","scope":["README.md"]}' >/dev/null
-
-echo '$ bridge agents'
-bridge agents
-echo '$ bridge handoffs --agent claude-code'
-bridge handoffs --agent claude-code
-echo '$ bridge status   # what any agent loads at session start'
-bridge status | head -24
-echo "demo repo kept ephemeral; nothing outside the temp dir was touched."
+printf '\nA demo change.\n' >> README.md
+PROJECT_BRIDGE_AGENT=codex bridge call record_change '{"task":"demo-task","summary":"Updated README","files":["README.md"],"session_id":"demo-1"}' >/dev/null
+handoff=$(PROJECT_BRIDGE_AGENT=codex bridge call request_handoff '{"to_agent":"claude-code","type":"review","task":"demo-task","title":"Review demo","summary":"Please review the demo change.","scope":["README.md"],"session_id":"demo-1"}')
+handoff_id=$(python3 -c 'import json,sys; result=json.load(sys.stdin); assert result["ok"], result; print(result["handoff"]["id"])' <<< "$handoff")
+echo 'codex -> claude-code: review requested'
+bridge handoffs --agent claude-code --json | python3 -c 'import json,sys; result=json.load(sys.stdin); assert result["pending_by_agent"]["claude-code"] == 1; print("claude-code sees 1 pending handoff")'
+PROJECT_BRIDGE_AGENT=claude-code bridge call accept_handoff "{\"handoff_id\":\"$handoff_id\"}" >/dev/null
+PROJECT_BRIDGE_AGENT=claude-code bridge call complete_handoff "{\"handoff_id\":\"$handoff_id\",\"summary\":\"Reviewed README\",\"outcome\":\"approved\"}" >/dev/null
+echo 'claude-code completed review: approved'
+bridge release demo-task --agent codex --session-id demo-1 --json | python3 -c 'import json,sys; result=json.load(sys.stdin); assert result["ok"] and result["released"] == 1, result'
+echo 'codex released claim'

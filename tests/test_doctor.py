@@ -25,6 +25,11 @@ class DoctorTest(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_empty_version_output_is_not_client_evidence(self):
+        with patch.object(doctor, 'run', return_value=(0, '  ')), patch.object(doctor, 'probe_mcp', return_value=True):
+            checks = doctor.check(self.root)
+        self.assertEqual(next(c['status'] for c in checks if c['component'] == 'codex.executable'), 'WARN')
+
     def test_present_files_are_not_operation_pass(self):
         checks = doctor.check(self.root, live=False)
         self.assertTrue(all(c['status'] == 'UNVERIFIED' for c in checks if c['component'].endswith('.operation')))

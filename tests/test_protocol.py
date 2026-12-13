@@ -29,6 +29,34 @@ class ProtocolTest(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.root, ignore_errors=True)
 
+    def test_mcp_version_is_per_request(self):
+        from project_bridge import server
+
+        def request(method, **params):
+            return server.handle({"jsonrpc": "2.0", "id": 5, "method": method, "params": params})
+
+        key = "io.modelcontextprotocol/protocolVersion"
+        meta = {key: "2026-07-28"}
+        discovery = request("server/discover", _meta=meta)["result"]
+        self.assertIn(meta[key], discovery["supportedVersions"])
+        self.assertEqual(discovery["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "project-bridge")
+        listing = request("tools/list", _meta=meta)["result"]
+        for result in (discovery, listing):
+            self.assertEqual(result["cacheScope"], "private")
+            self.assertEqual(result["ttlMs"], 0)
+            self.assertEqual(result["resultType"], "complete")
+        with patch.object(server, "call_tool", return_value={"content": []}) as call:
+            error = request("tools/call", _meta={key: "unknown"})["error"]
+            self.assertEqual(error["code"], -32022)
+            self.assertEqual(error["data"]["requested"], "unknown")
+            self.assertEqual(error["data"]["supported"], discovery["supportedVersions"])
+            call.assert_not_called()
+            self.assertEqual(request("tools/call", _meta=meta)["result"]["resultType"], "complete")
+        self.assertNotIn("resultType", request("tools/list")["result"])
+        for version in server.LEGACY_PROTOCOL_VERSIONS:
+            self.assertEqual(request("initialize", protocolVersion=version)["result"]["protocolVersion"], version)
+        self.assertEqual(request("initialize", protocolVersion="unknown")["result"]["protocolVersion"], "2025-11-25")
+
     def test_simultaneous_claim_and_session_ownership(self):
         barrier = Barrier(2)
 

@@ -7,6 +7,31 @@ minor may break).
 
 ## [Unreleased]
 
+## [0.1.0a4] — 2026-12-13
+
+### Changed
+- Start with a temporary Git repository and a complete review handoff in
+  both READMEs. The demos release claims and clean up their workspaces.
+- Document offline setup, client evidence and the limits of JSON export.
+
+### Fixed
+- Preserve other clients' markers on single-agent uninstall, back up before
+  removal and retain edited standalone plugins and hooks for review.
+- Keep installer backups distinct for operations in the same second.
+- Use the copied MCP launcher in Claude Code and Gemini CLI kit configs.
+- Handle empty client version output in doctor.
+- Report MCP discovery and cache metadata, reject unsupported per-request
+  versions and isolate modern client identity from legacy sessions.
+
+## [0.1.0a3] — 2026-12-13
+
+Distribution renamed `project-bridge` → `project-bridge-oss` to match
+the registered PyPI Trusted Publisher exactly (PyPI rejected uploads
+for `project-bridge` despite the name returning 404). Product brand,
+Python module (`project_bridge`) and CLI (`bridge`) are unchanged.
+Identical package code to 0.1.0a2 apart from the distribution name
+and version metadata.
+
 ### Added
 - Release workflow (`.github/workflows/release.yml`): tag-triggered build,
   SHA-256 checksums, GitHub Release, PyPI Trusted Publishing via OIDC.
@@ -24,15 +49,6 @@ minor may break).
 - Everything in the first public alpha (see 0.1.0a1). This changelog starts
   with the OSS edition; the private kit lineage (v1.2.0, SQLite schema v1–v3)
   is documented in `docs/audit/architecture.md`.
-
-## [0.1.0a3] — 2026-12-13
-
-Distribution renamed `project-bridge` → `project-bridge-oss` to match
-the registered PyPI Trusted Publisher exactly (PyPI rejected uploads
-for `project-bridge` despite the name returning 404). Product brand,
-Python module (`project_bridge`) and CLI (`bridge`) are unchanged.
-Identical package code to 0.1.0a2 apart from the distribution name
-and version metadata.
 
 ## [0.1.0a2] — 2026-12-13
 

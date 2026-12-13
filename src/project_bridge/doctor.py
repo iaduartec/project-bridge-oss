@@ -75,6 +75,7 @@ def probe_mcp(root, agent, mcp):
     try:
         requests = [
             {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2024-11-05', 'capabilities': {}, 'clientInfo': {'name': 'doctor-backend-probe', 'version': '1'}}},
+            {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
             {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list', 'params': {}},
             {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'project_status', 'arguments': {}}},
         ]
@@ -137,8 +138,10 @@ def check(root, live=True):
             continue
         binary = bridge.AGENT_BINARIES.get(agent, agent)
         version_rc, version = run(root, [binary, '--version']) if live else (1, '')
+        if not version.strip():
+            version_rc = 1
         add('WARN' if version_rc else 'PASS', f'{agent}.executable',
-            'not probed/available' if version_rc else version.strip().splitlines()[0][:100])
+            ('no version reported' if live else 'skipped (--offline)') if version_rc else version.strip().splitlines()[0][:100])
         try:
             if agent == 'codex':
                 data = tomllib.loads((root / '.codex/config.toml').read_text())
@@ -262,7 +265,7 @@ def check(root, live=True):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--json', action='store_true')
-    p.add_argument('--offline', action='store_true')
+    p.add_argument("--offline", action="store_true", help="Skip client and configured MCP commands. Use live checks only in trusted projects.")
     p.add_argument('--strict', action='store_true', help='exit 2 when operation evidence is pending')
     args = p.parse_args()
     checks = check(bridge.repo_root().resolve(), live=not args.offline)

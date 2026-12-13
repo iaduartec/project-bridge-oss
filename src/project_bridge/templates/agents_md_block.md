@@ -1,7 +1,7 @@
 # >>> project-bridge >>>
 ## Multi-Agent Coordination (Project Bridge)
 
-This project may be modified by Codex, OpenCode and Antigravity (AGY).
+Check .agents/config/bridge.json for enabled agent integrations.
 
 Git and the working tree are the authoritative source of code state.
 
@@ -30,9 +30,8 @@ After meaningful work:
 
 Project Bridge contains coordination metadata. It does not replace Git.
 
-Shared layout lives under `.agents/` (hooks, skills, scripts, bridge source).
-Runtime state is gitignored under `.agents/state/`; durable project config is
-`.agents/config/bridge.json`. Local launchers: `.agents/scripts/bridge` (status,
-doctor, mcp) and `.agents/scripts/agy-project` (binds AGY to this repo).
+Runtime state is gitignored under `.agents/state/`. Project configuration is
+`.agents/config/bridge.json`. Use `bridge` in package mode or
+`.agents/scripts/bridge` in kit mode for status, doctor and MCP.
 
 # <<< project-bridge <<<
