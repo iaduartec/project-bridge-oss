@@ -223,7 +223,7 @@ class InstallerTest(unittest.TestCase):
         result = installer.init_project(self.root, agents=["codex", "claude-code", "agy"])
         conflicts = {f["path"] for f in result["files"] if f["action"] == "conflict"}
         for path, content in originals.items():
-            self.assertIn(str(path.relative_to(self.root)), conflicts)
+            self.assertIn(path.relative_to(self.root).as_posix(), conflicts)
             self.assertEqual(path.read_bytes(), content)
 
     def test_uninstall_previews_kit_and_purge_and_refuses_scoped_purge(self):
