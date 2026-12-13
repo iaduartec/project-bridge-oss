@@ -333,8 +333,11 @@ def connect(root: Path) -> sqlite3.Connection:
                 if version_row and int(version_row[0]) < SCHEMA_VERSION:
                     backup_path = path.with_name(path.name + f".pre-v{SCHEMA_VERSION}.bak")
                     if not backup_path.exists():
-                        with sqlite3.connect(str(backup_path)) as backup:
-                            conn.backup(backup)
+                        backup_conn = sqlite3.connect(str(backup_path))
+                        try:
+                            conn.backup(backup_conn)
+                        finally:
+                            backup_conn.close()
                     _chmod_private(backup_path)
             _migrate(conn)
             # Tighten permissions on the ledger and its WAL/SHM sidecars,
@@ -1894,10 +1897,13 @@ _BACKUP_MANIFEST = "manifest.json"
 def _snapshot_db(root: Path, dest: Path) -> None:
     """Consistent copy of the ledger via SQLite's backup API (includes WAL)."""
     src = connect(root)
+    dst = sqlite3.connect(str(dest))
     try:
-        with sqlite3.connect(str(dest)) as dst:
-            src.backup(dst)
+        src.backup(dst)
     finally:
+        # Explicit close: sqlite3's context manager does not close, and an
+        # open destination blocks unlinking the snapshot on Windows.
+        dst.close()
         src.close()
     _chmod_private(dest)
 
@@ -2008,10 +2014,11 @@ def restore_backup(root: Path, backup_path: Path, force: bool = False) -> dict[s
         os.close(fd)
         final_tmp = Path(final_name)
         src = sqlite3.connect(f"file:{stage_name}?mode=ro", uri=True)
+        dst = sqlite3.connect(str(final_tmp))
         try:
-            with sqlite3.connect(str(final_tmp)) as dst:
-                src.backup(dst)
+            src.backup(dst)
         finally:
+            dst.close()
             src.close()
         _chmod_private(final_tmp)
         for suffix in ("-wal", "-shm", "-journal"):
