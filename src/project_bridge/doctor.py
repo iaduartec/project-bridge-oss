@@ -30,6 +30,11 @@ def command_handlers_valid(handlers):
         command = handler.get('command')
         if not isinstance(command, str) or not command.strip():
             return False
+        if shutil.which('sh') is None:
+            # No POSIX shell to syntax-check against (e.g. native Windows,
+            # where Codex runs commandWindows instead): shape checks above
+            # already passed; do not fail the configuration for this.
+            continue
         try:
             result = subprocess.run(['sh', '-n'], input=command, text=True,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
