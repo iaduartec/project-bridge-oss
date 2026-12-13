@@ -25,7 +25,13 @@ minor may break).
   with the OSS edition; the private kit lineage (v1.2.0, SQLite schema v1–v3)
   is documented in `docs/audit/architecture.md`.
 
-## [0.1.0a1] — 2026-12-13 (pre-release, not yet published)
+## [0.1.0a2] — 2026-12-13
+
+Supersedes the GitHub-only 0.1.0a1 release (package code identical;
+only the release workflow changed: checksums file no longer leaks into
+the PyPI upload artifact). First version intended for PyPI.
+
+## [0.1.0a1] — 2026-12-13 (GitHub Release only; superseded by 0.1.0a2)
 
 First open-source alpha of the OSS edition. Based on the private Project
 Bridge kit (engine v1.2.0 lineage), repackaged as an installable Python
