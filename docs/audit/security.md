@@ -76,3 +76,25 @@ No publish-blocking secrets or unsafe components. One template-level
 integrity bug (OpenCode plugin receipt bypass) found and fixed. Residual
 risks are inherent to a local coordination tool and are documented rather
 than hidden.
+
+## Pre-publication audit addendum (2026-12-13, launch Phase A)
+
+Scope beyond the initial sweep (not only gitleaks):
+- Git refs/history: 5 commits, 1 branch, tag `v0.1.0a1`; full-history
+  pattern scan for token/key material — clean.
+- Actions logs (CI + release runs): no unmasked token patterns.
+- Wheel contents listed file-by-file: package + templates + dist-info
+  only. Sdist: package, README, pyproject, LICENSE, tests (public-safe).
+  Artefact grep for private markers — clean.
+- Expanded tracked-file sweep (IPs, emails, personal/internal paths,
+  hostnames): only fictional `example.invalid`/`example.com` fixture
+  emails in tests/benchmarks/examples.
+- Hostile-record live check: traversal scope (`../../etc/passwd`)
+  rejected; secret-shaped value in handoff summary redacted on storage;
+  hostile instruction text stored as inert data (no execution path).
+- Imports in `src/`: Python stdlib only (`tomllib`, `sqlite3`, …);
+  plugin template imports `node:` builtins only. No third-party code
+  or licences to honour beyond MIT (ours).
+- Examples/benchmarks use exclusively fictional data and temp repos.
+Verdict: no publish-blocking findings. Residual risks remain as
+documented in the threat model.
