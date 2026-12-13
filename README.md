@@ -103,7 +103,7 @@ codes are 0 (ok), 1 (domain failure), 2 (usage).
 | Agent | Integration | Status |
 | --- | --- | --- |
 | Codex | MCP server + SessionStart/Stop hooks | **VERIFIED** (config discovery with trusted project; backend probe) |
-| OpenCode | MCP server (V2 shape) + V2 plugin | EXPERIMENTAL (backend probe; daemon-loaded checks need a running daemon) |
+| OpenCode | MCP server (V2 shape) + V2 plugin | **VERIFIED** (real `opencode run` tool call + receipt, 2026-12-13; daemon-loaded checks pending) |
 | Claude Code | Project `.mcp.json` MCP server | EXPERIMENTAL (CLI lists it; approval is interactive-first-run) |
 | Gemini CLI | `.gemini/settings.json` MCP server | EXPERIMENTAL (folder-trust gated; product transitioning to Antigravity) |
 | Antigravity (AGY) | Workspace MCP + hooks + plugin | EXPERIMENTAL (kit-mode verified; see docs) |
@@ -146,8 +146,9 @@ Model, privacy notes, and trust boundaries:
   the roadmap.
 - Integration status varies per client (see table) — `bridge doctor` tells
   you exactly what was verified and what wasn't.
-- Windows: MCP/CLI paths are native; hook snippets using `sh -c` need
-  WSL or Git Bash. Validation on Windows is tracked in CI (non-blocking).
+- Windows: MCP/CLI paths are native and CI-green; POSIX-only kit pieces
+  (bash launcher, `sh -c` hook snippets) skip explicitly on native Windows
+  (use WSL/Git Bash or package-mode configs).
 
 ## Performance (local numbers, reproducible)
 

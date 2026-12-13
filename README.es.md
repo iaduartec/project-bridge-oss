@@ -108,7 +108,7 @@ salida 0 (ok), 1 (fallo de dominio), 2 (uso incorrecto).
 | Agente | Integración | Estado |
 | --- | --- | --- |
 | Codex | MCP + hooks SessionStart/Stop | **VERIFIED** (descubrimiento con proyecto trusted; probe de backend) |
-| OpenCode | MCP (forma V2) + plugin V2 | EXPERIMENTAL (probe de backend; la carga en daemon exige daemon activo) |
+| OpenCode | MCP (forma V2) + plugin V2 | **VERIFIED** (tool-call real con `opencode run` + receipt, 2026-12-13; checks de daemon pendientes) |
 | Claude Code | MCP en `.mcp.json` de proyecto | EXPERIMENTAL (la CLI lo lista; la aprobación es interactiva la primera vez) |
 | Gemini CLI | MCP en `.gemini/settings.json` | EXPERIMENTAL (gated por trust de carpeta; producto en transición a Antigravity) |
 | Antigravity (AGY) | MCP de workspace + hooks + plugin | EXPERIMENTAL (verificado en modo kit; ver docs) |

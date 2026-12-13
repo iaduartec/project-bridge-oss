@@ -1,0 +1,70 @@
+name: Release
+
+# Triggered by pushing a version tag, e.g. v0.1.0a1.
+# Builds sdist+wheel, publishes them via PyPI Trusted Publishing (OIDC —
+# no stored tokens), creates checksums, and attaches everything to a
+# GitHub Release.
+#
+# One-time maintainer setup (see docs/audit/oss-readiness.md):
+# register this repo + workflow as a trusted publisher for the
+# `project-bridge` project on pypi.org before the first tag.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  build:
+    name: build artifacts + checksums
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build sdist + wheel
+        run: |
+          python -m pip install build
+          python -m build
+      - name: Checksums
+        run: |
+          cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish-pypi:
+    name: publish to PyPI (trusted publishing)
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/project-bridge/
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    name: GitHub Release with checksums
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ github.ref_name }}" dist/* \
+            --title "Project Bridge ${{ github.ref_name }}" \
+            --notes "Pre-release alpha. See CHANGELOG.md in the repository for details. Verify downloads with dist/SHA256SUMS.txt."

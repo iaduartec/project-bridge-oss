@@ -8,6 +8,19 @@ minor may break).
 ## [Unreleased]
 
 ### Added
+- Release workflow (`.github/workflows/release.yml`): tag-triggered build,
+  SHA-256 checksums, GitHub Release, PyPI Trusted Publishing via OIDC.
+- Private GitHub repository created (2026-12-13); CI green on Ubuntu
+  (3.11–3.13), macOS, Windows; gitleaks clean on main.
+
+### Fixed
+- CI-found portability bugs: doctor root normalisation (macOS
+  `/var`→`/private/var`), UTF-8 stdout on Windows cp1252 consoles,
+  OpenCode plugin python-binary override, gitleaks PR permission.
+- OpenCode integration upgraded to VERIFIED (real `opencode run` MCP
+  tool call + adapter receipt, 2026-12-13).
+
+### Provenance note
 - Everything in the first public alpha (see 0.1.0a1). This changelog starts
   with the OSS edition; the private kit lineage (v1.2.0, SQLite schema v1–v3)
   is documented in `docs/audit/architecture.md`.

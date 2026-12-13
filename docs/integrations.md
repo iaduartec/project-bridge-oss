@@ -28,7 +28,7 @@ Verified 2026-12-13: with a temporary CODEX_HOME trusting the scratch
 project, `codex mcp get project-bridge --json` returned the enabled stdio
 server exactly as configured.
 
-## OpenCode — EXPERIMENTAL
+## OpenCode — VERIFIED (tool call; daemon checks pending)
 
 Setup: `bridge init --agents opencode` merges `mcp.servers.project-bridge`
 (V2 shape) into `opencode.json` and installs `.opencode/plugins/project-bridge.ts`.
@@ -40,9 +40,12 @@ Setup: `bridge init --agents opencode` merges `mcp.servers.project-bridge`
   execution-success it snapshots git state via the adapter. The plugin
   snapshots its own source hash at load — if the file changes on disk, the
   adapter refuses to credit the stale copy.
+- Verified 2026-12-13: `opencode run` in a Bridge-initialised repo called
+  `project_status` through this MCP server and minted an `opencode/mcp`
+  adapter receipt (doctor operation evidence).
 - Doctor's `opencode.mcp.loaded`/`plugin.loaded` checks need a running
   OpenCode daemon serving that exact project; without one they FAIL
-  honestly. Backend probe passes regardless.
+  honestly (daemon-served sessions are the remaining evidence to collect).
 
 Requires OpenCode ≥ 2 (V2 adapter). `opencode-project` wrapper exists in
 kit mode for synchronous CLI closures.
