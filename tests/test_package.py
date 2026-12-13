@@ -93,8 +93,8 @@ class LedgerPermissionsTest(unittest.TestCase):
         bridge.record_change(root, agent='codex', summary='synthetic')
         conn.close()
         db = root / '.agents/state/project-bridge.sqlite'
-        for candidate in (db, root / '.agents/state'):
-            candidate.chmod(0o644)
+        db.chmod(0o644)
+        (root / '.agents/state').chmod(0o755)  # loose but still traversable
         wal = db.with_name(db.name + '-wal')
         if wal.exists():
             wal.chmod(0o644)

@@ -2003,9 +2003,15 @@ def restore_backup(root: Path, backup_path: Path, force: bool = False) -> dict[s
             try:
                 tables = {r[0] for r in existing.execute(
                     "SELECT name FROM sqlite_master WHERE type='table'")}
-                total = sum(existing.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-                            for t in ("changes", "claims", "decisions", "handoffs", "task_outcomes")
-                            if t in tables)
+                count_queries = {
+                    "changes": "SELECT COUNT(*) FROM changes",
+                    "claims": "SELECT COUNT(*) FROM claims",
+                    "decisions": "SELECT COUNT(*) FROM decisions",
+                    "handoffs": "SELECT COUNT(*) FROM handoffs",
+                    "task_outcomes": "SELECT COUNT(*) FROM task_outcomes",
+                }
+                total = sum(existing.execute(query).fetchone()[0]
+                            for table, query in count_queries.items() if table in tables)
             finally:
                 existing.close()
             if total:
