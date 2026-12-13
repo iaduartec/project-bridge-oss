@@ -7,6 +7,16 @@ minor may break).
 
 ## [Unreleased]
 
+### Fixed
+- Linux ARM64 CI: the `ubuntu-24-arm` matrix label added for 0.1.0a6 is not
+  a supported GitHub-hosted runner label, so that job stayed queued and
+  never ran. The leg now uses the native `ubuntu-24.04-arm` runner (no
+  QEMU/emulation, no self-hosted resources), runs the same full test
+  matrix suites as the other `test` jobs, and asserts
+  `RUNNER_ARCH=ARM64`, `uname -m = aarch64` and
+  `platform.machine() = aarch64` before installing. Compatibility matrix
+  updated accordingly. No release is cut for this CI-only fix.
+
 ## [0.1.0a6] — 2026-12-13
 
 ### Fixed

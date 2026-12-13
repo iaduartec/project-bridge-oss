@@ -22,13 +22,24 @@ jobs:
             python-version: "3.12"
           - os: macos-latest
             python-version: "3.12"
-          - os: ubuntu-24-arm
+          - os: ubuntu-24.04-arm
             python-version: "3.12"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
+      # Native ARM64 leg only (GitHub-hosted ubuntu-24.04-arm, no QEMU):
+      # fail fast unless the runner, the OS and Python all report ARM64.
+      - name: Verify native ARM64 architecture
+        if: matrix.os == 'ubuntu-24.04-arm'
+        shell: bash
+        run: |
+          echo "RUNNER_ARCH=${RUNNER_ARCH} uname -m=$(uname -m)"
+          python -c "import platform; print('platform.machine():', platform.machine())"
+          test "$RUNNER_ARCH" = "ARM64"
+          test "$(uname -m)" = "aarch64"
+          python -c "import platform, sys; sys.exit(0 if platform.machine() in ('aarch64', 'arm64') else 1)"
       - name: Install (editable, no runtime deps)
         run: python -m pip install -e .
       - name: Unit suites
