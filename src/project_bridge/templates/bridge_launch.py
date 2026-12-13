@@ -15,6 +15,7 @@ project_bridge (uv/pipx-isolated installs). Fallbacks, in order: the
 import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -30,6 +31,11 @@ def _root() -> Path:
 
 def _exec(argv: list[str], env: dict[str, str]) -> None:
     try:
+        if os.name == "nt":
+            # os.execve is unreliable on Windows for this relaunch (it can
+            # fault the interpreter); a subprocess with inherited stdio
+            # preserves the hook contract exactly.
+            sys.exit(subprocess.call(argv, env=env))
         os.execve(argv[0], argv, env)
     except OSError as exc:
         print(f"project-bridge launcher failed ({type(exc).__name__}); run bridge doctor", file=sys.stderr)

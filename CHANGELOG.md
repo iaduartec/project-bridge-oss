@@ -7,6 +7,27 @@ minor may break).
 
 ## [Unreleased]
 
+## [0.1.0b1] — 2026-12-14
+
+First beta candidate. No interface changes from 0.1.0a7.
+
+### Fixed
+- `bridge doctor` no longer reports a valid Codex configuration as FAIL
+  on native Windows, where no POSIX `sh` exists for hook syntax checks
+  (found during native Windows validation; POSIX behavior unchanged).
+
+### Added
+- `project-bridge` console-script alias: a collision-free entry point
+  for service/MCP configurations whose PATH may resolve the stock Linux
+  `bridge` (iproute2) instead of Project Bridge. `bridge` remains the
+  default name everywhere for backward compatibility.
+
+### Changed
+- Compatibility tiers formalized (Tier 1 Codex/OpenCode verified,
+  Tier 2 Claude/Gemini/AGY experimental, Tier 3 generic MCP) in
+  `docs/integrations.md`; Windows native validation recorded in the
+  compatibility matrix.
+
 ## [0.1.0a7] — 2026-12-13
 
 Security release. No CVE is assigned and no exposure incident is known;

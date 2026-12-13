@@ -10,6 +10,6 @@ try:
 
     __version__ = _version("project-bridge-oss")
 except Exception:  # noqa: BLE001 - kit-copy / source-tree use without install
-    __version__ = "0.1.0a7"
+    __version__ = "0.1.0b1"
 
 __all__ = ["__version__"]

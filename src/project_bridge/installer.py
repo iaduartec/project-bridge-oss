@@ -52,6 +52,13 @@ _CODEX_HOOKS_PREVIOUS_HASHES = frozenset({
     "1c471ad11e93782c538e7a5e611b008423dd4045d63454ab2fcc004a9e4bfee3",  # kit, through 0.1.0a5
 })
 
+# SHA-256 of the previously shipped pristine bridge-launch.py (0.1.0a7),
+# so re-init can replace it with the Windows-safe relaunch. Same rule:
+# add the outgoing template's hash here before editing the template.
+_BRIDGE_LAUNCH_PREVIOUS_HASHES = frozenset({
+    "7c9c6227224bbc283312e747eaacfa1e67aedc19d338ed0965e36fac691d1ece",  # 0.1.0a7
+})
+
 
 def _templates() -> Path:
     return Path(str(files("project_bridge") / "templates"))
@@ -312,7 +319,8 @@ def _integrate_codex(plan: Plan, root: Path, kit: bool) -> None:
         # launcher reads local.json and execs the installation chosen here.
         _install_local_bridge_config(plan, root, _local_bridge_config())
         _install_managed_json(plan, root, ".agents/scripts/bridge-launch.py",
-                              _read_text(_templates() / "bridge_launch.py"))
+                              _read_text(_templates() / "bridge_launch.py"),
+                              known_hashes=_BRIDGE_LAUNCH_PREVIOUS_HASHES)
 
 
 def _local_bridge_config() -> dict[str, str]:
@@ -790,7 +798,16 @@ def uninstall_project(target: Path, agent: str | None = None, purge_state: bool 
                 results.append((rel, "removed"))
             else:
                 results.append((rel, "conflict"))
-        remove_managed(".agents/scripts/bridge-launch.py", _read_text(_templates() / "bridge_launch.py"))
+        rel = ".agents/scripts/bridge-launch.py"
+        path = root / rel
+        if path.is_file():
+            existing = _read_text(path)
+            if (existing == _read_text(_templates() / "bridge_launch.py")
+                    or hashlib.sha256(existing.encode("utf-8")).hexdigest() in _BRIDGE_LAUNCH_PREVIOUS_HASHES):
+                removals.append(path)
+                results.append((rel, "removed"))
+            else:
+                results.append((rel, "conflict"))
     if "agy" in targets:
         kit_files = _agy_files(True)
         for rel, content in _agy_files(False).items():
