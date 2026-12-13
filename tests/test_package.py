@@ -74,6 +74,19 @@ class RegistryTest(unittest.TestCase):
         json.dumps(data)  # serialisable
 
 
+class EntryPointAliasTest(unittest.TestCase):
+    def test_project_bridge_alias_runs_when_installed(self):
+        # Collision-free entry point (stock Linux `bridge` is iproute2).
+        # Only meaningful where the package is installed (CI editable);
+        # skips in bare source-tree runs.
+        exe = shutil.which("project-bridge")
+        if not exe:
+            self.skipTest("project-bridge entry point not installed in this environment")
+        result = subprocess.run([exe, "version"], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Project Bridge", result.stdout)
+
+
 class LedgerPermissionsTest(unittest.TestCase):
     @unittest.skipIf(sys.platform == 'win32', 'POSIX mode bits do not apply on Windows')
     def test_sqlite_ledger_is_owner_only_on_posix(self):

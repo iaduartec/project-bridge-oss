@@ -3,6 +3,17 @@
 Start with `bridge doctor --offline`. Review the project's commands before
 live probes. Redact paths, identifiers and sensitive output before sharing.
 
+## `bridge` runs the Linux network tool instead (iproute2 collision)
+
+On Linux, `/usr/sbin/bridge` is iproute2's network configuration tool,
+not Project Bridge. If a service/client PATH lacks your tools directory
+but includes `/usr/sbin`, bare `bridge` resolves to iproute2. Prefer the
+collision-free `project-bridge` entry point (installed alongside
+`bridge` since 0.1.0b1) in MCP/service configurations, or an absolute
+path to the intended executable. `bridge doctor`'s
+`install-consistency` warning flags version divergence on PATH;
+iproute2 output simply will not parse as Project Bridge at all.
+
 ## "bridge: command not found"
 
 Check your tool manager's executable directory on PATH or follow the

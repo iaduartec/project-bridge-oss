@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://iaduartec.github.io/project-bridge-oss/",
-  "version": "0.1.0a7",
+  "version": "0.1.0b1",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "project-bridge-oss",
-      "version": "0.1.0a7",
+      "version": "0.1.0b1",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
