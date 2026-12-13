@@ -56,6 +56,13 @@ pipx upgrade project-bridge-oss --pip-args="--pre"      # pipx
 pip install --pre --upgrade project-bridge-oss          # pip
 ```
 
+If you originally installed a pinned version with uv
+(`uv tool install 'project-bridge-oss==0.1.0a5'`), uv keeps that pin and
+plain `uv tool upgrade` will refuse to move; reinstall the latest with
+`uv tool install --force --prerelease allow 'project-bridge-oss@latest'`
+instead. The documented install commands above are unpinned, so the
+plain upgrade form applies.
+
 Then refresh the managed integrations and check the result:
 
 ```bash
