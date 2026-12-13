@@ -172,15 +172,90 @@ class InstallerTest(unittest.TestCase):
 
     def test_mcp_commands_follow_install_mode(self):
         for kit in (False, True):
-            result = installer.init_project(self.root, agents=["claude-code", "gemini-cli"], kit=kit)
+            result = installer.init_project(self.root, agents=["claude-code", "gemini-cli", "agy"], kit=kit)
             self.assertTrue(result["ok"], result)
-            for path in (".mcp.json", ".gemini/settings.json"):
+            for path in (".mcp.json", ".gemini/settings.json", ".agents/mcp_config.json",
+                         ".agents/plugins/project-bridge/mcp_config.json"):
                 entry = json.loads((self.root / path).read_text())["mcpServers"]["project-bridge"]
                 self.assertEqual(entry["command"], "sh" if kit else "bridge")
                 if kit:
                     self.assertIn(".agents/scripts/bridge", entry["args"][-1])
                 else:
                     self.assertEqual(entry["args"], ["mcp"])
+
+    def test_managed_paths_reject_symlinked_parents_and_files(self):
+        with tempfile.TemporaryDirectory() as external:
+            outside = Path(external)
+            state = outside / "state"
+            state.mkdir()
+            marker = state / "keep"
+            marker.write_text("external")
+            try:
+                (self.root / ".agents").symlink_to(outside, target_is_directory=True)
+            except OSError:
+                self.skipTest("directory symlinks unavailable")
+            for operation in (lambda: installer.init_project(self.root),
+                              lambda: installer.integrate_agent(self.root, "agy"),
+                              lambda: installer.uninstall_project(self.root, purge_state=True)):
+                result = operation()
+                self.assertFalse(result["ok"], result)
+                self.assertIn(".agents", result["error"])
+                self.assertEqual(marker.read_text(), "external")
+            self.assertFalse((outside / "config").exists())
+            (self.root / ".agents").unlink()
+            (self.root / ".mcp.json").symlink_to(outside / "missing")
+            result = installer.init_project(self.root, agents=["claude-code"])
+            self.assertFalse(result["ok"], result)
+            self.assertFalse((outside / "missing").exists())
+            self.assertFalse((self.root / ".agents").exists())
+
+    def test_reinstall_keeps_mixed_hooks_and_invalid_json(self):
+        installer.init_project(self.root, agents=["codex", "claude-code"])
+        hook = self.root / ".codex/hooks.json"
+        mixed = json.loads(hook.read_text())
+        mixed["hooks"]["Custom"] = [{"command": "custom-project-bridge"}]
+        hook.write_text(json.dumps(mixed))
+        mcp = self.root / ".mcp.json"
+        mcp.write_text('{"unfinished":')
+        cfg = self.root / ".agents/config/bridge.json"
+        cfg.write_text("[]")
+        originals = {path: path.read_bytes() for path in (hook, mcp, cfg)}
+        result = installer.init_project(self.root, agents=["codex", "claude-code", "agy"])
+        conflicts = {f["path"] for f in result["files"] if f["action"] == "conflict"}
+        for path, content in originals.items():
+            self.assertIn(str(path.relative_to(self.root)), conflicts)
+            self.assertEqual(path.read_bytes(), content)
+
+    def test_uninstall_previews_kit_and_purge_and_refuses_scoped_purge(self):
+        installer.init_project(self.root, agents=["codex", "agy"], kit=True)
+        marker = self.root / ".agents/state/keep"
+        marker.write_text("private")
+        launcher = self.root / ".agents/scripts/bridge"
+        scoped = installer.uninstall_project(self.root, agent="codex", purge_state=True)
+        self.assertFalse(scoped["ok"], scoped)
+        self.assertTrue((self.root / ".codex/hooks.json").exists())
+        preview = installer.uninstall_project(self.root, dry_run=True, purge_state=True)
+        actions = {f["path"]: f["action"] for f in preview["files"]}
+        self.assertEqual(actions[".agents/scripts/bridge"], "removed")
+        self.assertEqual(actions[".agents/state/"], "purged")
+        self.assertFalse(preview["state_purged"])
+        self.assertTrue(launcher.exists())
+        self.assertTrue(marker.exists())
+        result = installer.uninstall_project(self.root, purge_state=True)
+        self.assertEqual(result["files"], preview["files"])
+        self.assertTrue(result["state_purged"])
+        self.assertFalse(launcher.exists())
+        self.assertFalse(marker.exists())
+        self.assertFalse((self.root / ".agents/project-bridge/VERSION").exists())
+
+    def test_backups_only_include_modified_files(self):
+        config = self.root / ".mcp.json"
+        config.write_text('{"unrelated": "private"}')
+        installer.init_project(self.root, agents=["codex"])
+        result = installer.init_project(self.root, agents=["codex"])
+        self.assertIsNone(result["backup"])
+        removed = installer.uninstall_project(self.root, agent="codex")
+        self.assertFalse((self.root / removed["backup"] / ".mcp.json").exists())
 
     def test_init_dry_run_writes_nothing(self):
         result = installer.init_project(self.root, agents=["claude-code"], dry_run=True)

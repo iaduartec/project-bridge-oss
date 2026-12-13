@@ -1,0 +1,34 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.iaduartec/project-bridge",
+  "title": "Project Bridge",
+  "description": "Local-first MCP coordination for coding agents across a shared Git repository.",
+  "websiteUrl": "https://github.com/iaduartec/project-bridge-oss",
+  "repository": {
+    "url": "https://github.com/iaduartec/project-bridge-oss",
+    "source": "github"
+  },
+  "version": "0.1.0a5",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "project-bridge-oss",
+      "version": "0.1.0a5",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "bridge"
+        },
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ]
+}

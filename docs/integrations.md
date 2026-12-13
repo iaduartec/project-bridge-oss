@@ -10,7 +10,9 @@ server) plus optional lifecycle hooks. Agent identity is a slug
 (`codex`, `opencode`, `agy`, `claude-code`, `gemini-cli`, or any custom
 `[a-z][a-z0-9_-]{0,29}`).
 
-## OpenAI Codex — discovery and backend only
+See the [real cross-client review](live-handoff.md) for command paths, approvals and receipts.
+
+## OpenAI Codex — live MCP, hooks pending
 
 Setup: `bridge init --agents codex` writes a managed block to
 `.codex/config.toml` (`[mcp_servers.project-bridge]`, command `bridge`)
@@ -28,7 +30,7 @@ Verified 2026-12-13: with a temporary CODEX_HOME trusting the scratch
 project, `codex mcp get project-bridge --json` returned the enabled stdio
 server exactly as configured.
 
-## OpenCode — VERIFIED (tool call; daemon checks pending)
+## OpenCode — live MCP, plugin loading unresolved
 
 Setup: `bridge init --agents opencode` merges `mcp.servers.project-bridge`
 (V2 shape) into `opencode.json` and installs `.opencode/plugins/project-bridge.ts`.
@@ -45,7 +47,7 @@ Setup: `bridge init --agents opencode` merges `mcp.servers.project-bridge`
   adapter receipt (doctor operation evidence).
 - Doctor's `opencode.mcp.loaded`/`plugin.loaded` checks need a running
   OpenCode daemon serving that exact project; without one they FAIL
-  honestly (daemon-served sessions are the remaining evidence to collect).
+  for unavailable or inactive components. MCP loaded in the review fixture, but the plugin check failed.
 
 Targets OpenCode V2. In package mode the plugin runs
 `python3 -m project_bridge.adapter`. If uv or pipx isolated the package,
@@ -115,7 +117,11 @@ Set `PROJECT_BRIDGE_ROOT` if your client launches servers outside the
 repo cwd. Bridge supports
 [legacy initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)
 and [per-request versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
-with `server/discover`. Protocol tests do not certify every client.
+with `server/discover`. Modern calls need both
+`io.modelcontextprotocol/protocolVersion` and an object-valued
+`io.modelcontextprotocol/clientCapabilities` in `params._meta`.
+See [required metadata](https://modelcontextprotocol.io/specification/2026-07-28/basic#meta).
+Protocol tests do not certify every client.
 
 ## Windows notes
 

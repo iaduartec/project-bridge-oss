@@ -197,7 +197,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "get_handoffs",
-        "description": "List the current agent's incoming handoffs by default, or filter by status, recipient, sender, id and limit.",
+        "description": "List the current agent's incoming handoffs by default, or filter by status, recipient, sender, id and limit. To recover a sent review, pass handoff_id alone.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -419,9 +419,9 @@ def handle(req: dict[str, Any]) -> dict[str, Any] | None:
     """Return a JSON-RPC response dict, or None for notifications."""
     rid = req.get("id")
     method = req.get("method")
-    params = req.get("params") or {}
+    params = req.get("params", {})
 
-    if method is None:
+    if "id" not in req or method is None:
         return None
 
     # notifications
@@ -436,6 +436,12 @@ def handle(req: dict[str, Any]) -> dict[str, Any] | None:
         return {"jsonrpc": "2.0", "id": rid, "error": {
             "code": -32022, "message": "Unsupported protocol version",
             "data": {"requested": version, "supported": SUPPORTED_VERSIONS},
+        }}
+    if (version or method == "server/discover") and (
+        not version or not isinstance(meta.get("io.modelcontextprotocol/clientCapabilities"), dict)
+    ):
+        return {"jsonrpc": "2.0", "id": rid, "error": {
+            "code": -32602, "message": "Modern MCP requires protocolVersion and clientCapabilities in _meta",
         }}
     complete = {"resultType": "complete"} if version else {}
     if method == "server/discover":
@@ -480,9 +486,11 @@ def handle(req: dict[str, Any]) -> dict[str, Any] | None:
 
     if method == "tools/call":
         name = params.get("name") or ""
-        args = params.get("arguments") or {}
-        if not isinstance(args, dict):
-            args = {}
+        args = params.get("arguments", {})
+        if not isinstance(args, dict) or not any(tool["name"] == name for tool in TOOLS):
+            return {"jsonrpc": "2.0", "id": rid, "error": {
+                "code": -32602, "message": "Unknown tool or invalid arguments",
+            }}
         result = {**complete, **call_tool(name, args)}
         return {"jsonrpc": "2.0", "id": rid, "result": result}
 

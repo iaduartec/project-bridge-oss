@@ -1,5 +1,7 @@
 # Project Bridge
 
+**Switch agents. Keep context. Continue working.**
+
 [English](README.md) · [PyPI](https://pypi.org/project/project-bridge-oss/) · [Documentación](docs/index.md) · [MIT](LICENSE)
 
 **Cambia de agente de programación en la misma copia de Git sin copiar el historial del chat.** Project Bridge es una CLI local y un servidor del protocolo MCP (Model Context Protocol). Los agentes pueden consultar el trabajo en curso, las decisiones y las solicitudes de revisión. **Alpha** · Python 3.11+ · Git · sin dependencias de ejecución externas a Python.
@@ -24,6 +26,10 @@ claude-code sees 1 pending handoff
 claude-code completed review: approved
 codex released claim
 ```
+
+[Ver la demo de terminal](assets/handoff.gif) (19 segundos, agentes simulados y salida seleccionada) · [Revisión real de Codex → OpenCode → Codex](docs/live-handoff.md)
+
+En la prueba real, OpenCode detectó un fallo al recibir un nombre vacío después de cerrar la primera sesión de Codex. Una nueva sesión recuperó la revisión y liberó la tarea. La [comparativa](docs/benchmarks.md) también muestra cuándo conviene leer un archivo de traspaso corto.
 
 ## Instala la CLI
 
@@ -54,8 +60,8 @@ Revisa los comandos configurados antes de ejecutar `bridge doctor` en vivo. Pued
 
 | Cliente | Evidencia registrada en la [matriz de compatibilidad](docs/research/compatibility-matrix.md) |
 | --- | --- |
-| OpenCode V2 | Una llamada desde la CLI con registro de ejecución. Pendientes la carga en el servicio y el cierre de sesión. |
-| Codex | Detección en proyecto de confianza y prueba del servidor. Pendiente la llamada real. |
+| OpenCode V2 | Revisión real y carga de MCP observadas. Pendientes la carga del plugin y el cierre. |
+| Codex | Llamadas MCP en dos sesiones con ejecutable explícito. Hooks pendientes. |
 | Claude Code, Gemini CLI, Antigravity | Experimentales. Pueden requerir aprobación, confianza o vinculación del proyecto. |
 | Otros clientes MCP | Pruebas de protocolo por stdio. Comprueba tu cliente por separado. |
 

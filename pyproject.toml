@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "project-bridge-oss"
-version = "0.1.0a4"
+version = "0.1.0a5"
 description = "Local-first CLI and MCP server for AI coding agents sharing context, task claims and handoffs in a Git repository."
 readme = "README.md"
 requires-python = ">=3.11"

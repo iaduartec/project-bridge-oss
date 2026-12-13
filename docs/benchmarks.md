@@ -17,22 +17,41 @@ Isolated temp git repo, package mode. 2026-12-13 runs:
 | compact context size | 481 B of 2048 B budget | 505 B |
 | SQLite after 100 changes | ~156 KB | — |
 
-## Context-recovery proxy — `benchmarks/context_recovery.py`
+## Scripted context recovery — `benchmarks/context_recovery.py`
 
-Deterministic proxy, **not** a measured agent saving: on the same seeded
-repo state (10 commits, WIP change, 1 claim, 1 change, 1 decision,
-1 pending handoff), compare the bytes an agent would load to reconstruct
-state:
+Three independently seeded pairs of temporary repositories contain the same
+work in progress, claim, decision and pending handoff. The scenarios add either
+nothing (short handoff), 200 unrelated history entries (long log), or three
+unrelated active claims. The baseline uses a plain handoff file and has no
+Bridge artifacts; the other repository stores the same coordination facts in
+Bridge. Setup and maintenance costs are excluded. Both consumers must identify
+the target claim and owner, the decision, and the handoff recipient, task and
+summary. Exact checks report whether this scripted recovery succeeds.
 
-- Without Bridge (AGENTS.md + `git log --oneline -10` + `git status --short`):
-  **1714 B** (~428 est. tokens), ~3.8 ms to produce
-- With Bridge (`bridge context`, byte-budgeted): **676 B** (~169 est.
-  tokens), ~6.8 ms to produce
+Measured locally on 2026-12-13 with Bridge 0.1.0a4; each time is the median of
+20 warm repetitions. Bytes are the sum of all returned payloads per recovery.
 
-The Bridge payload is smaller *and structured* (active claims, pending
-handoffs, decisions the file-based reconstruction cannot know). Real
-token savings depend on client behaviour and are intentionally not
-claimed beyond this proxy.
+| Scenario | Plain file: bytes / ms / reads | Bridge: bytes / ms / calls | Success, both |
+| --- | --- | --- | --- |
+| Short handoff | 118 / 0.016 / 1 | 1277 / 8.850 / 2 | yes |
+| Long log | 11808 / 0.018 / 1 | 1493 / 9.012 / 2 | yes |
+| Competing claims | 202 / 0.016 / 1 | 2600 / 15.089 / 3 | yes |
+
+Bridge starts with compact status, then fetches the pending handoff details.
+For competing claims it also fetches full status because the older target
+claim is absent from the compact output. Claim creation timestamps are fixed
+in that fixture to make the ordering reproducible. The baseline reads its
+complete handoff file. Counts are calls made by the scripted consumer, not
+internal filesystem or Git operations. The claim check feeds a scripted policy
+that would avoid duplicate work in all six cases; no actual duplicate work was
+measured. Recovering the handoff details is the continuity check here.
+
+Run `python3 benchmarks/context_recovery.py --json` for detailed results. No
+model was called, and neither tokens nor real agent time, quality, or savings
+were measured. This is scripted text and structured-data matching, not an
+agent completing a development task. Payload size depends on paths and state,
+and timings on machine and cache. The baseline is one maintained file, not a
+representation of every project.
 
 ## What we do not publish
 

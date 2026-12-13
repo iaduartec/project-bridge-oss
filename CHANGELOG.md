@@ -7,6 +7,23 @@ minor may break).
 
 ## [Unreleased]
 
+## [0.1.0a5] — 2026-12-13
+
+### Security and compatibility
+- Reject linked managed paths and SQLite sidecars before use. Review existing
+  links before upgrading. Keep trusted checkouts private during installation.
+- Preserve mixed hooks and malformed JSON for manual resolution. Preview kit
+  removal and state purges, and reject per-agent purges of shared state.
+- Redact bearer credentials before matching assignments and filter text lists.
+  This does not scrub existing records. Review old exports before sharing.
+- Validate modern MCP client capabilities and malformed tool calls before
+  dispatch. Legacy initialization remains supported. Align AGY plugin commands
+  with the selected installation mode.
+
+### Documentation
+- Add the Codex → OpenCode → Codex live review, terminal demo, comparative
+  recovery benchmark and MCP Registry ownership marker.
+
 ## [0.1.0a4] — 2026-12-13
 
 ### Changed
