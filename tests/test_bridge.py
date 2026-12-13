@@ -44,7 +44,7 @@ def check(name: str, cond: bool, detail: str = "") -> None:
     else:
         FAIL += 1
         safe_detail = _sanitize_detail_for_log(detail)
-        print(f"  FAIL  {name} {safe_detail}")
+        print(f"  FAIL  {name} [detail redacted]")
 
 
 def fresh_root() -> Path:
