@@ -40,3 +40,22 @@ BLOCKED / FAIL. **No gate is marked PASS on partial evidence.**
 - No agent-impersonation/`--yes` shortcuts around trust prompts in
   verification (Codex trust, Claude approval, Gemini folder trust were
   exercised via their official mechanisms or honestly reported pending).
+
+## Public-launch closing gates (2026-12-13, Phases A–I)
+
+| Gate | State | Evidence |
+| --- | --- | --- |
+| SECURITY | PASS | Phase A multi-method audit (history, artefacts, logs, hostile-record live check) — no findings; gitleaks + Bandit + pip-audit + CodeQL all green in CI; secret scanning + push protection enabled on the repo. |
+| PUBLICATION | PASS | Repo public; description/topics/homepage set; Discussions on; branch protection on main (CI contexts required); tag ruleset (update/deletion blocked on `v*`); weekly + release workflows with least-privilege permissions; no `pull_request_target`. |
+| PYPI | BLOCKED | Trusted-publishing OIDC exchange works (pending publisher registered) but is bound to the wrong project name: PyPI returns 400 "Non-user identities cannot create new projects… specifying the project name incorrectly". Maintainer fix: correct the pending publisher's project name to exactly `project-bridge` on pypi.org, then re-run the failed job of the v0.1.0a2 release run (no new version needed; nothing uploaded yet). |
+| CI/CD | PASS | CI (3 OS × Python matrix), CodeQL, gitleaks, security scans, build-from-wheel smoke, release workflow (build + GitHub Release green), weekly audit workflow (first manual run launched 2026-12-13). |
+| INTEGRATIONS | PARTIAL | OpenCode VERIFIED (real tool call + receipt); generic MCP VERIFIED; Codex discovery VERIFIED (live call quota-blocked at attempt time); Claude/Gemini/AGY account-blocked (login/auth/quota) with backend probes passing; Linux ARM64 VERIFIED on Oracle Cloud (full suites); Windows/macOS VERIFIED via CI (POSIX-only pieces skip explicitly). |
+| DOCUMENTATION | PASS | README EN/ES with logo + mermaid, Pages site live at iaduartec.github.io/project-bridge-oss, banner asset ready (social-preview upload is a web-UI click), benchmarks page with measured numbers, bidirectional Codex↔OpenCode example, terminal demo script. |
+| COMMUNITY | PARTIAL | Launch drafts prepared outside the repo (`bridge-launch/`: HN, Reddit, dev.to, Product Hunt, LinkedIn, communities) for maintainer posting; labels + real verification/CI starter issues #5–#7 created. Nothing posted automatically; zero artificial activity. |
+| MAINTENANCE | PASS | Weekly audit workflow (tests+scans, issue-on-failure, deterministic, no AI/no auto-merge) proven green by manual dispatch 2026-12-13; Dependabot on (version + security updates). |
+| CODEX-OSS-APPLICATION | PARTIAL | Final English answers prepared outside the public repo (`bridge-launch/codex-for-oss-FINAL.md`) from re-verified official criteria; not submitted (per instructions and minimal adoption so far — no invented figures). |
+
+Trusted-publisher values (PyPI): project `project-bridge`, owner
+`iaduartec`, repo `project-bridge-oss`, workflow `release.yml`,
+environment `pypi` — all claims already match; only the project name
+bound to the pending publisher needs correcting to `project-bridge`.
