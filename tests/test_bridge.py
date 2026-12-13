@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import shutil
 import subprocess
@@ -23,6 +24,18 @@ PASS = 0
 FAIL = 0
 
 
+def _sanitize_detail_for_log(detail: object) -> str:
+    text = str(detail)
+    text = re.sub(
+        r"(?i)\b(api[_-]?key|token|password|secret)\s*[:=]\s*([^\s,;\"'}\]]+)",
+        r"\1=[REDACTED]",
+        text,
+    )
+    if len(text) > 500:
+        text = text[:500] + "...[truncated]"
+    return text
+
+
 def check(name: str, cond: bool, detail: str = "") -> None:
     global PASS, FAIL
     if cond:
@@ -30,7 +43,8 @@ def check(name: str, cond: bool, detail: str = "") -> None:
         print(f"  PASS  {name}")
     else:
         FAIL += 1
-        print(f"  FAIL  {name} {detail}")
+        safe_detail = _sanitize_detail_for_log(detail)
+        print(f"  FAIL  {name} {safe_detail}")
 
 
 def fresh_root() -> Path:
