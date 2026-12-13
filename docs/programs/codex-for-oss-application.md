@@ -94,3 +94,43 @@ with interactive clients, issue/PR activity from non-maintainers.
 - [ ] Role: Primary maintainer.
 - [ ] Only public information in the application (Terms §7).
 - [ ] Re-fetch program terms on the day of submission (they may change).
+
+## Evidence update — 0.1.0a6 (2026-12-13, maintainer statement)
+
+Status note: the application has already been submitted; this section
+records newer public evidence for the maintainer's tracking file. It is
+not a re-submission. No new external-usage numbers are claimed.
+
+- **OpenCode integration (real clients):** package and kit modes both
+  verified end-to-end with OpenCode 2.5.1 against isolated installs and
+  a decoy older `bridge` first on the service PATH. `bridge doctor`
+  reached 14 PASS in each mode: configuration, backend probe, MCP and
+  plugin loaded in the daemon, MCP operation receipt, and idle closure
+  receipt — all minted by the installation selected at `init` time via
+  gitignored per-machine resolution files. Prior to a6, plugin loading
+  in package mode failed for uv/pipx-isolated installs; that is fixed.
+- **Codex integration (real client):** Codex CLI 0.177.4 discovery,
+  live MCP tool call, and SessionStart/Stop hook receipts verified in
+  an isolated temporary CODEX_HOME. Hooks now route through the
+  lifecycle adapter and mint receipts (previously they recorded changes
+  without crediting operations). With a divergent PATH, doctor credits
+  the pinned hooks, refuses the mixed-version MCP receipt, and warns
+  (`codex.install-consistency`); with an aligned PATH doctor reached
+  14 PASS. Interactive `/hooks` trust approval remains a human step by
+  design and was not bypassed in any persistent configuration.
+- **Upgrade safety:** a5→a6 upgrade simulated with tasks, a handoff and
+  the SQLite ledger preserved; re-init updates pristine managed files
+  and reports edited ones as conflicts. uv/pipx/pip upgrade commands
+  (with prerelease flags) are documented in `docs/getting-started.md`.
+- **Security/CI:** zero runtime dependencies maintained; Bandit clean
+  at CI thresholds; CodeQL/Gitleaks/Bandit/pip-audit run on the release
+  PR. Multi-platform CI includes Linux (3.11–3.13), Windows, macOS and
+  Linux ARM64.
+- **Distribution:** PyPI `project-bridge-oss` via Trusted Publishing
+  (OIDC, no stored tokens); MCP Registry publication for
+  `io.github.iaduartec/project-bridge` automated via GitHub OIDC in
+  `.github/workflows/publish-mcp.yml` (see CHANGELOG for the release in
+  which each artifact shipped).
+- **Adoption tracking:** weekly public snapshot
+  (`.github/workflows/adoption.yml`) and weekly audit workflow remain
+  in place; no social publication made by automation.

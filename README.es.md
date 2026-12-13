@@ -60,7 +60,7 @@ Revisa los comandos configurados antes de ejecutar `bridge doctor` en vivo. Pued
 
 | Cliente | Evidencia registrada en la [matriz de compatibilidad](docs/research/compatibility-matrix.md) |
 | --- | --- |
-| OpenCode V2 | Revisión real y carga de MCP observadas. Pendientes la carga del plugin y el cierre. |
+| OpenCode V2 | Revisión real; carga de MCP y plugin y cierre `idle` verificados en modo paquete y kit (instalaciones aisladas incluidas). |
 | Codex | Llamadas MCP en dos sesiones con ejecutable explícito. Hooks pendientes. |
 | Claude Code, Gemini CLI, Antigravity | Experimentales. Pueden requerir aprobación, confianza o vinculación del proyecto. |
 | Otros clientes MCP | Pruebas de protocolo por stdio. Comprueba tu cliente por separado. |

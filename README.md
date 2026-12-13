@@ -60,7 +60,7 @@ Review configured commands before running live `bridge doctor`. It can launch cl
 
 | Client | Evidence recorded in the [compatibility matrix](https://github.com/iaduartec/project-bridge-oss/blob/main/docs/research/compatibility-matrix.md) |
 | --- | --- |
-| OpenCode V2 | Live review and MCP loading observed. Plugin loading and closure pending. |
+| OpenCode V2 | Live review; MCP and plugin loading plus idle closure verified in package and kit modes (isolated installs included). |
 | Codex | Live MCP calls in two sessions with an explicit executable. Hooks pending. |
 | Claude Code, Gemini CLI, Antigravity | Experimental. Approval, trust or workspace binding may be needed. |
 | Other MCP clients | Stdio protocol tests. Check your client separately. |

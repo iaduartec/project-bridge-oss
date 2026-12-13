@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "project-bridge-oss"
-version = "0.1.0a5"
+version = "0.1.0a6"
 description = "Local-first CLI and MCP server for AI coding agents sharing context, task claims and handoffs in a Git repository."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -41,6 +41,9 @@ dev = []
 
 [project.scripts]
 bridge = "project_bridge.cli:main"
+# Alias matching the distribution name: `uvx project-bridge-oss` (the
+# registry's reconstructed command for PyPI packages) runs this entry point.
+project-bridge-oss = "project_bridge.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/iaduartec/project-bridge-oss"

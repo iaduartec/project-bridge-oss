@@ -37,6 +37,13 @@ Plus `.codex/hooks.json`: SessionStart → `bridge context`, Stop →
 Plus `.opencode/plugins/project-bridge.ts` (idle snapshot + receipts).
 Requires OpenCode ≥ 2.
 
+In package mode `bridge init` also writes gitignored per-machine files
+(`.opencode/opencode.json` override + `.agents/config/local.json`) pinning
+the interpreter of the installation that ran init, so uv/pipx-isolated
+installs work under an OpenCode service with a different PATH. Re-running
+init refreshes them; if absent, the `bridge` command above is resolved
+via PATH as before. Details: [`docs/integrations.md`](../docs/integrations.md).
+
 ## Claude Code (`.mcp.json`, project root)
 
 ```json
