@@ -53,6 +53,34 @@ agent completing a development task. Payload size depends on paths and state,
 and timings on machine and cache. The baseline is one maintained file, not a
 representation of every project.
 
+### Interrupted sessions and fresh clones (added for 0.1.0a6)
+
+Two further scenarios model the failures that actually lose work:
+
+- `interrupted_session`: the previous session died (e.g. quota) after the
+  last commit. There is **no** maintained handoff file: the no-Bridge
+  consumer reconstructs state from `git log --oneline -20`, `git status`,
+  `git diff HEAD --stat` and `git show --stat HEAD` (4 commands). The
+  Bridge consumer uses compact status plus the pending handoff (2 calls).
+- `fresh_clone_no_state`: the Bridge repository is cloned on a new
+  machine, where the gitignored SQLite state does not exist. Both
+  consumers lose the coordination facts — Bridge does not secretly sync
+  state between clones. Back up `.agents/state/` yourself if you need
+  that; `bridge export` is a bounded snapshot, not a restore mechanism.
+
+Measured 2026-12-13 with Bridge 0.1.0a6 (same script, median of 20):
+
+| Scenario | Git-only baseline: bytes / success | Bridge: bytes / success |
+| --- | --- | --- |
+| Interrupted session | 287 / **no** (claim, decision and handoff all missed; would duplicate claimed work) | 1399 / yes |
+| Fresh clone, no state | 287 / **no** | 1168 / **no** (state absent by design; see above) |
+
+At this small scale the Bridge payload is larger than the git-only
+payload: the difference is completeness, not brevity. Brevity appears
+only against long histories (see `long_log` above), where the maintained
+file grows linearly and Bridge starts from bounded compact status.
+Bytes are reported as-is; no tokens or percentage savings are inferred.
+
 ## What we do not publish
 
 No savings percentages against real agents, no user counts, no download

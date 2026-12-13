@@ -139,3 +139,15 @@ not a re-submission. No new external-usage numbers are claimed.
 - **Adoption tracking:** weekly public snapshot
   (`.github/workflows/adoption.yml`) and weekly audit workflow remain
   in place; no social publication made by automation.
+- **Beta-readiness evidence (2026-12-13):** clean-install first run
+  (cold pip install of the published a6 wheel, init, first shared
+  claim+handoff, uninstall) completed in about a second of local
+  operations on WSL; a real Oracle ARM64 machine (aarch64) clean-installed
+  a6 and passed init/doctor/MCP checks in an isolated directory.
+  `benchmarks/context_recovery.py` now also measures an interrupted-session
+  recovery (git-only reconstruction misses claim, decision and handoff;
+  Bridge recovers all three) and documents the honest counter-case: a
+  fresh clone without the gitignored state loses coordination facts by
+  design. Adoption snapshot same day: 1 star, 0 forks, 30 cumulative
+  release-asset downloads, no external issues/PRs yet — reported as-is,
+  with automated downloads not counted as users.

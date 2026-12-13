@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -71,6 +72,17 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(data["export_format"], "project-bridge-export/1")
         self.assertEqual(data["schema_version"], bridge.SCHEMA_VERSION)
         json.dumps(data)  # serialisable
+
+
+class LedgerPermissionsTest(unittest.TestCase):
+    @unittest.skipIf(sys.platform == 'win32', 'POSIX mode bits do not apply on Windows')
+    def test_sqlite_ledger_is_owner_only_on_posix(self):
+        root = _git_repo()
+        self.addCleanup(shutil.rmtree, root, True)
+        conn = bridge.connect(root)
+        conn.close()
+        mode = stat.S_IMODE((root / '.agents/state/project-bridge.sqlite').stat().st_mode)
+        self.assertEqual(mode, 0o600)
 
 
 class SchemaV4Test(unittest.TestCase):
@@ -301,9 +313,11 @@ class InstallerTest(unittest.TestCase):
         hooks = json.loads((self.root / ".codex/hooks.json").read_text())["hooks"]
         self.assertIn("compact", hooks["SessionStart"][0]["matcher"])
         for event in ("SessionStart", "Stop", "SessionEnd"):
-            command = hooks[event][0]["hooks"][0]["command"]
-            self.assertIn(".agents/scripts/bridge-launch.py", command)
-            self.assertIn("adapter codex", command)
+            handler = hooks[event][0]["hooks"][0]
+            self.assertIn(".agents/scripts/bridge-launch.py", handler["command"])
+            self.assertIn("adapter codex", handler["command"])
+            self.assertIn("bridge-launch.py", handler["commandWindows"])
+            self.assertIn("py -3", handler["commandWindows"])
         self.assertTrue((self.root / ".agents/config/local.json").is_file())
         bootstrap = self.root / ".agents/scripts/bridge-launch.py"
         self.assertEqual(bootstrap.read_text(encoding="utf-8"),
@@ -318,6 +332,7 @@ class InstallerTest(unittest.TestCase):
         kit_hooks = json.loads((fresh / ".codex/hooks.json").read_text())["hooks"]
         self.assertIn(".agents/project-bridge/adapter.py",
                       kit_hooks["Stop"][0]["hooks"][0]["command"])
+        self.assertIn("adapter.py", kit_hooks["Stop"][0]["hooks"][0]["commandWindows"])
         self.assertFalse((fresh / ".agents/scripts/bridge-launch.py").exists())
         self.assertFalse((fresh / ".agents/config/local.json").exists())
 

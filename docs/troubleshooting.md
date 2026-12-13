@@ -102,6 +102,25 @@ Kit-mode templates use POSIX shell. Use package-mode configs
 (`command: "bridge"`) on native Windows, or run agents under WSL/Git Bash.
 Core CLI/MCP need no shell.
 
+## Supervision by external tooling (read-only)
+
+Infrastructure tooling can supervise a Bridge project without any
+daemon, credentials or write access, using only these public surfaces:
+
+- `bridge doctor --offline --json` — config/storage validity and counts;
+  exit 0/1/2 per the documented contract.
+- `bridge export` — bounded, versioned JSON snapshot of the ledger
+  (tasks, handoffs, decisions; capped at 50 per category, not a backup).
+- The SQLite ledger at `.agents/state/project-bridge.sqlite`, opened
+  read-only: `sqlite3 "file:.agents/state/project-bridge.sqlite?mode=ro"`.
+  Receipt rows are local consistency evidence, not authenticated proof;
+  treat exported summaries as potentially sensitive (keep the state
+  directory private; on POSIX the DB file is owner-only, mode 0600).
+
+The public project has no dependency on any particular infrastructure;
+keep private endpoints, credentials and Hub configuration outside this
+repository and outside Bridge's own configuration files.
+
 ## Still stuck?
 
 Open a bug issue with: `bridge version`, `bridge doctor` output, client +

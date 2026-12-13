@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from project_bridge import bridge, installer  # noqa: E402
 
 REPEATS = 20
-SCENARIOS = ("short_handoff", "long_log", "competing_claims")
+SCENARIOS = ("short_handoff", "long_log", "competing_claims", "interrupted_session", "fresh_clone_no_state")
 
 
 def git(root: Path, *args: str) -> None:
@@ -33,7 +33,23 @@ def seed(root: Path, with_bridge: bool, scenario: str) -> None:
     claims = [("opencode", "wip-feature")]
     if scenario == "competing_claims":
         claims += [("codex", f"other-{i}") for i in range(3)]
-    if with_bridge:
+    if with_bridge and scenario == "fresh_clone_no_state":
+        # Bridge work happens, then the local state is lost, simulating a
+        # fresh clone on another machine (state is gitignored, not shared).
+        result = installer.init_project(root, agents=["codex", "opencode"])
+        assert result["ok"], result
+        for agent, task in claims:
+            assert bridge.claim_task(root, task, agent=agent, session_id="bench")["ok"]
+        assert bridge.request_handoff(root, "opencode", "review", "wip-feature", "Review WIP",
+                                      "Review app.py", scope=["app.py"], from_agent="codex",
+                                      session_id="bench")["ok"]
+        state = root / ".agents/state/project-bridge.sqlite"
+        state.unlink()
+        for suffix in ("-wal", "-shm"):
+            extra = state.with_name(state.name + suffix)
+            if extra.exists():
+                extra.unlink()
+    elif with_bridge:
         result = installer.init_project(root, agents=["codex", "opencode"])
         assert result["ok"], result
         for agent, task in claims:
@@ -56,6 +72,11 @@ def seed(root: Path, with_bridge: bool, scenario: str) -> None:
         result = bridge.request_handoff(root, "opencode", "review", "wip-feature", "Review WIP",
                                         "Review app.py", scope=["app.py"], from_agent="codex", session_id="bench")
         assert result["ok"], result
+    elif scenario in ("interrupted_session", "fresh_clone_no_state"):
+        # No Bridge and no maintained handoff file: the work exists only as
+        # git history plus an uncommitted edit (a session that died, e.g.
+        # quota exhaustion, after the last commit).
+        pass
     else:
         lines = [f"Active claim: {agent} {task}" for agent, task in claims]
         if scenario == "long_log":
@@ -64,7 +85,33 @@ def seed(root: Path, with_bridge: bool, scenario: str) -> None:
         (root / "HANDOFF.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def recover(root: Path, with_bridge: bool) -> dict:
+def recover_git_baseline(root: Path) -> dict:
+    """Reconstruct state from git alone (no Bridge, no handoff file)."""
+    start = time.perf_counter()
+    payloads = []
+    for args in (["log", "--oneline", "-20"], ["status", "--short"],
+                 ["diff", "HEAD", "--stat"], ["show", "--stat", "HEAD"]):
+        out = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=15)
+        payloads.append(out.stdout)
+    payload = "".join(payloads)
+    return {"bytes": sum(len(p.encode("utf-8")) for p in payloads),
+            "ms": (time.perf_counter() - start) * 1000,
+            "consumer_file_reads": 0, "consumer_bridge_calls": 0,
+            "git_commands": len(payloads),
+            "claim_found": "Active claim: opencode wip-feature" in payload,
+            "decision_found": "Decision: Keep stdlib-only" in payload,
+            "handoff_found": "Pending review: wip-feature" in payload,
+            "task_success": False,
+            "would_duplicate_claimed_work": True}
+
+
+def recover(root: Path, with_bridge: bool, scenario: str = "") -> dict:
+    if not with_bridge and scenario in ("interrupted_session", "fresh_clone_no_state"):
+        result = recover_git_baseline(root)
+        result["task_success"] = (result["claim_found"] and result["decision_found"]
+                                  and result["handoff_found"])
+        result["would_duplicate_claimed_work"] = not result["claim_found"]
+        return result
     start = time.perf_counter()
     payload = bridge.compact_status_text(root) if with_bridge else (root / "HANDOFF.md").read_text(encoding="utf-8")
     payloads = [payload]
@@ -97,8 +144,8 @@ def recover(root: Path, with_bridge: bool) -> dict:
             "would_duplicate_claimed_work": not claim}
 
 
-def measure(root: Path, with_bridge: bool) -> dict:
-    runs = [recover(root, with_bridge) for _ in range(REPEATS)]
+def measure(root: Path, with_bridge: bool, scenario: str = "") -> dict:
+    runs = [recover(root, with_bridge, scenario) for _ in range(REPEATS)]
     result = runs[-1]
     result["median_ms"] = round(statistics.median(r["ms"] for r in runs), 3)
     del result["ms"]
@@ -117,7 +164,7 @@ def main() -> int:
             b.mkdir()
             seed(a, False, name)
             seed(b, True, name)
-            scenarios[name] = {"without_bridge": measure(a, False), "with_bridge": measure(b, True)}
+            scenarios[name] = {"without_bridge": measure(a, False, name), "with_bridge": measure(b, True, name)}
         result = {"bridge_version": bridge.bridge_version(), "repetitions": REPEATS, "scenarios": scenarios}
         if args.json:
             print(json.dumps(result, indent=2))
