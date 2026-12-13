@@ -129,8 +129,13 @@ not a re-submission. No new external-usage numbers are claimed.
 - **Distribution:** PyPI `project-bridge-oss` via Trusted Publishing
   (OIDC, no stored tokens); MCP Registry publication for
   `io.github.iaduartec/project-bridge` automated via GitHub OIDC in
-  `.github/workflows/publish-mcp.yml` (see CHANGELOG for the release in
-  which each artifact shipped).
+  `.github/workflows/publish-mcp.yml`. Publication verified effective
+  for 0.1.0a6 on 2026-12-13: PyPI latest is 0.1.0a6, the GitHub release
+  is published as a prerelease with checksums, the registry entry is
+  `active`/`isLatest`, and the reconstructed `uvx` command negotiated
+  MCP, listed 16 tools and answered `project_status`. Real a5→a6
+  upgrades were exercised via isolated uv tool, pipx and pip installs
+  with tasks/handoffs/SQLite ledger preserved.
 - **Adoption tracking:** weekly public snapshot
   (`.github/workflows/adoption.yml`) and weekly audit workflow remain
   in place; no social publication made by automation.
