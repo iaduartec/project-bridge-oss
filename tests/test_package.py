@@ -119,6 +119,20 @@ class LedgerPermissionsTest(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(wal.stat().st_mode), 0o600)
 
     @unittest.skipIf(sys.platform == 'win32', 'POSIX mode bits do not apply on Windows')
+    def test_newer_schema_db_is_tightened_even_when_refused(self):
+        root = _git_repo()
+        self.addCleanup(shutil.rmtree, root, True)
+        conn = bridge.connect(root)
+        conn.execute('UPDATE schema_version SET version=?', (bridge.SCHEMA_VERSION + 1,))
+        conn.commit()
+        conn.close()
+        db = root / '.agents/state/project-bridge.sqlite'
+        db.chmod(0o644)
+        with self.assertRaises(RuntimeError):
+            bridge.connect(root)
+        self.assertEqual(stat.S_IMODE(db.stat().st_mode), 0o600)
+
+    @unittest.skipIf(sys.platform == 'win32', 'POSIX mode bits do not apply on Windows')
     def test_migration_backup_and_export_are_owner_only(self):
         root = _git_repo()
         self.addCleanup(shutil.rmtree, root, True)

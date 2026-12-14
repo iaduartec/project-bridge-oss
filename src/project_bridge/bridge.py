@@ -326,6 +326,13 @@ def connect(root: Path) -> sqlite3.Connection:
             conn.execute("PRAGMA busy_timeout=5000;")
             conn.execute("PRAGMA journal_mode=WAL;")
             conn.execute("PRAGMA foreign_keys=ON;")
+            # Tighten permissions before migration: even when this build
+            # then refuses a newer schema, the ledger must not stay loose.
+            _chmod_private(path)
+            for suffix in ("-wal", "-shm", "-journal"):
+                sidecar = path.with_name(path.name + suffix)
+                if sidecar.exists():
+                    _chmod_private(sidecar)
             # SQLite's backup API includes committed WAL pages, unlike a file copy.
             row = conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='schema_version'").fetchone()
             if row:
@@ -340,14 +347,6 @@ def connect(root: Path) -> sqlite3.Connection:
                             backup_conn.close()
                     _chmod_private(backup_path)
             _migrate(conn)
-            # Tighten permissions on the ledger and its WAL/SHM sidecars,
-            # including databases created by older versions (which may
-            # have been created world-readable), on every open.
-            _chmod_private(path)
-            for suffix in ("-wal", "-shm", "-journal"):
-                sidecar = path.with_name(path.name + suffix)
-                if sidecar.exists():
-                    _chmod_private(sidecar)
             return conn
         except sqlite3.OperationalError as exc:
             conn.close()
